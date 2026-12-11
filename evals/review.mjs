@@ -19,12 +19,14 @@ const PROMPT = `你是一支手绘风动画短片的审片人。这次没有人�
 - brief.md：这支片子的简报。
 - ART.md：美术规范。第六节是看图质检的要求。
 - frames.md：每张图是哪个时刻、哪个镜头、画面上应该在发生什么。
-- frames/：全片的画面（full-*.jpg），和每个角色身边 1:1 的局部（near-*.jpg）。
+- frames/：全片的画面（full-*.jpg），每个角色身边 1:1 的局部（near-*.jpg），有的片子还有每个镜头一段连续帧条（strip-*.jpg）。
 
 你看不到代码，也不需要看。用读取工具逐张看图，对照简报和美术规范，找出你作为导演会退回去重做的地方。重点：
 1. 合乎物理：东西有没有穿过别的东西，抓着、推着、骑着的地方是不是真的碰着，影子朝哪儿，掉落的东西怎么落，角色往哪儿走、朝哪儿看。
 2. 简报里写的每个动作有没有真的画出来、看得清。
 3. 像不像一部动画电影：构图、光、层次、细节，哪里显得空、平、廉价。
+4. 运动（看连续帧条）：这一段里哪些东西在动、哪些不动；该动的有没有动（转的、摆的、流的、飘的），方向和速度对不对，有没有一帧跳得不连贯。
+5. 跨镜头一致：同一样东西在不同镜头里是不是同一样东西、同一种状态。逐项比：机器和光源（转不转、转多快、几道光）、道具和摆放、天气和风向、时间和天色、角色的造型和衣着。从外面看和从里面看的同一样东西，状态必须对得上。
 
 只写你在图上确实看到的问题，每条都要说出是哪张图、画面上的哪里。不要猜代码，不要写通用建议。最多 8 条，按严重程度排序。
 
@@ -60,15 +62,19 @@ async function grabFrames(filmDir, outDir, opts) {
     // a Python film draws its own frames: the driver renders them and the close-ups
     const py = process.env.DF_PYTHON ?? path.join(repo, '.venv', 'bin', 'python');
     await new Promise((resolve, reject) => {
-      const child = spawn(py, [path.join(vertical.engineDir, 'tools', 'film.py'), 'frames', filmDir, '--at', moments.map((m) => m.t.toFixed(3)).join(','), '--out', frames], { stdio: 'inherit' });
+      const child = spawn(py, [path.join(vertical.engineDir, 'tools', 'film.py'), 'frames', filmDir, '--at', moments.map((m) => m.t.toFixed(3)).join(','), '--out', frames, '--strips'], { stdio: 'inherit' });
       child.on('close', (code) => (code === 0 ? resolve() : reject(new Error(`frames exited with ${code}`))));
     });
-    const got = JSON.parse(fs.readFileSync(path.join(frames, 'index.json'), 'utf8'));
+    const idx = JSON.parse(fs.readFileSync(path.join(frames, 'index.json'), 'utf8'));
+    const got = Array.isArray(idx) ? idx : idx.frames;
     got.forEach((g, k) => {
       const m = moments[k];
       index.push(`| ${g.file} | ${g.t.toFixed(2)} | ${g.shot} | ${m.what} |`);
       for (const c of g.closeups) index.push(`| ${c.file} | ${g.t.toFixed(2)} | ${g.shot} | ${c.name} 的 1:1 局部 |`);
     });
+    for (const s of idx.strips ?? []) {
+      index.push(`| ${s.file} | ${s.t0.toFixed(2)}–${s.t1.toFixed(2)} | ${s.shot} | 连续帧条：这一段每隔 ${s.step.toFixed(2)} 秒一张，从左到右、从上到下 |`);
+    }
     fs.writeFileSync(path.join(outDir, 'frames.md'), index.join('\n') + '\n');
     return moments.length;
   }

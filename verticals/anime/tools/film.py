@@ -320,8 +320,24 @@ def cmd_frames(a):
             cv2.imwrite(os.path.join(a.out, cname), cv2.cvtColor(im[y0:y0 + h, x0:x0 + w], cv2.COLOR_RGB2BGR), [cv2.IMWRITE_JPEG_QUALITY, 88])
             entry['closeups'].append(dict(file=cname, name=x['name']))
         index.append(entry)
+    strips = []
+    if a.strips:
+        # Motion can't be judged from single frames: for every shot, two seconds from its middle at six
+        # frames a second, tiled in order, so a reviewer sees what turns, sways or travels, and how fast.
+        for k, sp in enumerate(spans):
+            S = make_shot(sp)
+            S.setup()
+            mid = sp['n'] // 2
+            fs = [f for f in range(mid - 24, mid + 24, 4) if 0 <= f < sp['n']]
+            tiles = [cv2.resize(finished(S, f), (512, 288), interpolation=cv2.INTER_AREA) for f in fs]
+            while len(tiles) % 4:
+                tiles.append(np.zeros_like(tiles[0]))
+            rows = [np.hstack(tiles[i:i + 4]) for i in range(0, len(tiles), 4)]
+            name = f"strip-{sp['scene']['id']}.jpg"
+            cv2.imwrite(os.path.join(a.out, name), cv2.cvtColor(np.vstack(rows), cv2.COLOR_RGB2BGR), [cv2.IMWRITE_JPEG_QUALITY, 85])
+            strips.append(dict(file=name, shot=sp['scene']['id'], t0=sp['start'] + fs[0] / FPS, t1=sp['start'] + fs[-1] / FPS, step=4 / FPS))
     with open(os.path.join(a.out, 'index.json'), 'w') as fh:
-        json.dump(index, fh, ensure_ascii=False)
+        json.dump(dict(frames=index, strips=strips), fh, ensure_ascii=False)
 
 
 def cmd_render(a):
@@ -369,5 +385,6 @@ if __name__ == '__main__':
     p.add_argument('film')
     p.add_argument('--at', required=True)
     p.add_argument('--out', required=True)
+    p.add_argument('--strips', action='store_true')
     a = ap.parse_args()
     {'frames': cmd_frames, 'picture': cmd_picture, 'sound': cmd_sound, 'still': cmd_still, 'render': cmd_render}[a.cmd](a)
