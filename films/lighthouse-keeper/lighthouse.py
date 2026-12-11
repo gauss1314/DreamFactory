@@ -164,6 +164,7 @@ class _P:
         self.glass = np.zeros((self.h, self.w), f32)
         self.ink = np.zeros((self.h, self.w), f32)
         self.domem = np.zeros((self.h, self.w), f32)
+        self.panes = np.zeros((self.h, self.w), f32)
         e = cam.eye - self.A
         self.phc = math.atan2(e[1], e[0])                 # world azimuth of the camera seen from the axis
         self.dh = math.hypot(e[0], e[1])
@@ -474,15 +475,15 @@ def _close_finish(p, col, a):
     r = np.random.default_rng(57); pal = p.pal
     h, w = col.shape[:2]
     cv = Canvas(img=col, h=h, w=w)
-    g = (p.glass > .6).astype(f32) * (p.ink < .05)
-    n = int(g.sum() / 500)
+    g = (p.panes > .6).astype(f32) * (p.glass > .6) * (p.ink < .05)
+    n = int(g.sum() / 1400)
     if n > 5:
         x, y = scatter_mask(g, n, r)
         sky = rgb(pal['sky']); hi = mix(sky, rgb('#ffffff'), .45)
         c = np.where((r.random((n, 1)) < .25), hi, mix(sky, rgb(pal['glass']), r.uniform(0, .5, (n, 1)).astype(f32)))
         an = np.full(n, -1.05) + r.normal(0, .08, n)
         L = p.pxm * r.uniform(.15, .55, n)
-        cv.strokes(arcs(x, y, an, L * 1.6, r.normal(0, .1, n)), p.pxm * r.uniform(.02, .06, n), np.clip(c, 0, 1), op=r.uniform(.12, .38, n), dry=r.uniform(.3, 1.0, n), seed=5, shape='flat', bristle=.06)
+        cv.strokes(arcs(x, y, an, L * 1.6, r.normal(0, .1, n)), p.pxm * r.uniform(.02, .06, n), np.clip(c, 0, 1), op=r.uniform(.05, .18, n), dry=r.uniform(.5, 1.2, n), seed=5, shape='flat', bristle=.06)
     d = (p.domem > .6).astype(f32) * (p.ink < .05)
     n = int(d.sum() / 160)
     if n > 5 and hasattr(p, 'dome_top'):
@@ -631,6 +632,7 @@ def _lantern(p, lamp):
         a0c, a1c = max(a0, -lim), min(a1, lim)
         if a1c - a0c < .02: continue
         q = np.array([p.T(a0c, Z_LWALL, R_GLASS), p.T(a1c, Z_LWALL, R_GLASS), p.T(a1c, Z_GLASS, R_GLASS), p.T(a0c, Z_GLASS, R_GLASS)])
+        cv2.fillPoly(p.panes, [np.round((q - (p.x0, p.y0)) * 8).astype(np.int32)], 1.0, cv2.LINE_AA, 3)
         refl = max(0., float(p.ncyl((a0c + a1c) / 2) @ p.L))
         c.fill(q, rgb(pal['sky']) * 1.15, (.06 + .18 * refl * r.uniform(.5, 1.3)) * (1 - .6 * lamp))
         zr = Z_GLASS - (Z_GLASS - Z_LWALL) * r.uniform(.3, .5)     # the sky mirrored in the upper glass
