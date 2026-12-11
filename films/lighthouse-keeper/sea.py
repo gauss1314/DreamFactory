@@ -338,7 +338,15 @@ class Sea:
         v = .30 * F * (.5 + .8 * sky_ref) + .22 * (lam * .5 + .5) + .18 * smooth(.25, .9, nz) * F + .10 * crest * smooth(.2, .8, cosv)
         v = v + .26 * smooth(.25, .85, G['pz'] / (self.A[0] * 2.2)) * smooth(.95, .55, nz) * smooth(.1, .5, cosv)
         v = v - .10 * smooth(0, -1, G['pz'] / self.A[0])                 # troughs sink
-        v = v + .10 * smooth(-1.2, 1.2, G['pz'] / self.A[0]) * smooth(.3, .05, z * z / (foc * max(cam.eye[2], 1.)) / sc)   # near: faces grade from trough to crest
+        # near water is designed wave by wave: the back of each wave (tilted away from us, up to the sky) takes the
+        # light, the face toward us falls into shadow, the top of the face glows through; far water is reflection
+        fh = np.array([cam.R[2, 0], cam.R[2, 1]], f32); fh /= (np.linalg.norm(fh) + 1e-6)
+        sback = (nx * fh[0] + ny * fh[1])
+        Lh = np.asarray(light, f32)
+        side = (nx * Lh[0] + ny * Lh[1]) * .35
+        vN = .40 + 2.4 * sback + side + .12 * smooth(-.6, 1.2, G['pz'] / self.A[0]) - .08 * smooth(0, -1, G['pz'] / self.A[0])
+        nearness = smooth(.9, .10, z * z / (foc * max(cam.eye[2], 1.)) / sc) * pal.get('form', 1.0)
+        v = v * (1 - nearness) + vN * nearness
         J = G['J']
         fold = smooth(.70, .20, J) * smooth(-.3, .4, G['pz'] / (self.A[0] + 1e-3))
         if caps is not None:      # white caps come in patches: where a wave group is breaking, not everywhere
