@@ -30,6 +30,8 @@ const PROMPT = `你是一支手绘风动画短片的审片人。这次没有人�
 
 只写你在图上确实看到的问题，每条都要说出是哪张图、画面上的哪里。不要猜代码，不要写通用建议。最多 8 条，按严重程度排序。
 
+在挑问题之前，先写一张“世界状态表”：列出片中反复出现的东西（机器和光源、交通工具、建筑、角色、道具、天气、时间），每一行是一样东西，每一列是一个镜头，格子里写它在这个镜头里的样子和状态；会动的东西写出它在连续帧条里怎么动（转不转、往哪转、大约多快、有几道光）。表写完后逐行看：同一样东西在不同镜头里对不上的地方，就是跨镜头一致的问题，要写进意见。
+
 最后输出一个 JSON 代码块，格式如下，不要有别的 JSON：
 \`\`\`json
 [{"frame": "full-03.jpg", "t": 6.6, "severity": "must", "problem": "……", "fix": "……"}]
@@ -141,8 +143,10 @@ function runClaude(cwd, prompt, { model, budget, timeoutMin, transcript }) {
  * Review the film in filmDir. Returns { issues, text, costUsd } and leaves frames, the reviewer's
  * transcript and review.md in workDir.
  */
-export async function reviewFilm(filmDir, { workDir, model, budget = 4, timeoutMin = 20, filmOpts = {} }) {
-  fs.rmSync(workDir, { recursive: true, force: true });
+export async function reviewFilm(filmDir, { workDir, model, budget = 4, timeoutMin = 20, filmOpts = {}, reuseFrames = false }) {
+  // reuseFrames: look again at frames grabbed by an earlier review of the same film (saves the render)
+  const keep = reuseFrames && fs.existsSync(path.join(workDir, 'frames.md'));
+  if (!keep) fs.rmSync(workDir, { recursive: true, force: true });
   fs.mkdirSync(workDir, { recursive: true });
   const brief = path.join(filmDir, 'brief.md');
   if (fs.existsSync(brief)) fs.copyFileSync(brief, path.join(workDir, 'brief.md'));
@@ -151,7 +155,7 @@ export async function reviewFilm(filmDir, { workDir, model, budget = 4, timeoutM
   const contract = path.join(filmDir, 'CONTRACT.md');
   fs.copyFileSync(fs.existsSync(contract) ? contract : path.join(repo, 'verticals', 'narrative', 'ART.md'), path.join(workDir, 'ART.md'));
   const { brief: _b, ...opts } = filmOpts;
-  await grabFrames(filmDir, workDir, opts);
+  if (!keep) await grabFrames(filmDir, workDir, opts);
   // the frames come from a pipeline run; the reviewer gets only the pictures
   fs.rmSync(path.join(workDir, 'run'), { recursive: true, force: true });
   const result = await runClaude(workDir, PROMPT, { model, budget, timeoutMin, transcript: path.join(workDir, 'transcript.jsonl') });
@@ -183,7 +187,7 @@ if (import.meta.url === pathToFileURL(process.argv[1]).href) {
   }
   const out = path.resolve(value('--out') ?? path.join(dir, 'out', 'review'));
   const brief = value('--brief') ? fs.readFileSync(value('--brief'), 'utf8') : undefined;
-  const r = await reviewFilm(path.resolve(dir), { workDir: out, model: value('--model'), budget: Number(value('--budget') ?? 4), filmOpts: { brief } });
+  const r = await reviewFilm(path.resolve(dir), { workDir: out, model: value('--model'), budget: Number(value('--budget') ?? 4), filmOpts: { brief }, reuseFrames: args.includes('--reuse-frames') });
   console.log(r.text.trim());
   console.log(`\n${r.issues ? `${r.issues.length} 条意见` : '没有读到 JSON 意见'}，${r.costUsd ?? '?'} 美元。审片材料：${out}`);
   process.exit(r.finished ? 0 : 1);
