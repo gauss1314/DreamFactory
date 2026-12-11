@@ -19,7 +19,7 @@ PUSH = 1.0
 BOAT0 = np.array([-14., 122.])
 REEF = ((-26., 160., 9., 3.2, 81), (-13., 170., 5., 2.0, 83), (-38., 172., 4., 1.4, 85))
 MOON_PX = (640., 120.)
-PAL = dict(deep='#15212a', body='#1c2a33', face='#2f4452', sky_lo='#56616e', foam='#d8e2e6', foam_sh='#7f8c99', beam='#fff2d0', thr=(.24, .35, .47))
+PAL = dict(form=.6, deep='#15212a', body='#1c2a33', face='#2f4452', sky_lo='#56616e', foam='#d8e2e6', foam_sh='#7f8c99', beam='#fff2d0', thr=(.24, .35, .47))
 
 
 def cam_at(f, n):
@@ -44,7 +44,7 @@ class Shot:
         sk = ST.cached(f'lk_s8_sky_{VER}.npy', lambda: np.dstack(ST.sky_plate(H + 60, W + 160, hz + 30, seed=81, break_x=MOON_PX[0] + 80)))
         self.sky = sk[..., :3].copy(); self.cov = sk[..., 3].copy()
         self.open = ST.cached(f'lk_s8_open_{VER}.npy', self._open_sky)
-        self.sea = SEA.Sea(seed=23, wind=(1., -.35), heading=math.atan2(-.35, 1.), lmax=120., lmin=3.0, steep=.15, n=11, spread=.7, env_amt=.95, group=3.6)
+        self.sea = SEA.Sea(seed=23, wind=(1., -.35), heading=-1.0, lmax=120., lmin=3.0, steep=.15, n=11, spread=.7, env_amt=.95, group=3.6, smallk=.3)
         self.sea.textures()
         self.lamp = lh.lamp_world(AT)
         dz = float(c0.cam(self.lamp)[2]); self.tdepth = dz
@@ -225,8 +225,8 @@ class Shot:
         rx, ry, rz = d[..., 0] - 2 * dn * nx, d[..., 1] - 2 * dn * ny, d[..., 2] - 2 * dn * nz
         m = self.moon.astype(f32)
         s = np.clip(rx * m[0] + ry * m[1] + rz * m[2], 0, 1)
-        g = smooth(.985, .998, s) * (G['z'] > 0)
-        g = cv2.GaussianBlur(cv2.resize(g.astype(f32), (W, H), interpolation=cv2.INTER_LINEAR), (0, 0), 1.6)
+        g = smooth(.990, .997, s) * (G['z'] > 0)
+        g = cv2.GaussianBlur(cv2.resize(g.astype(f32), (W, H), interpolation=cv2.INTER_LINEAR), (0, 0), .7)
         return img + (rgb('#cfd8ff') - img) * np.clip(g * op * .6, 0, 1)[..., None]
 
     def _boat(self, img, cam, t, f):

@@ -9,7 +9,7 @@ from lp.cam import Camera3D
 import lighthouse as lh
 import island
 
-VER = 'v7'
+VER = 'v8'
 HZ = 690.
 EYE = 1.7
 FOCAL = 2400.
@@ -235,15 +235,19 @@ class Shot:
         del sea
 
         def mid():
-            Li, info = island.paint_island(cam, 'night', AT, light=self.md + np.array([0, 0, .35]), seed=3)
+            Li, info = island.paint_island(cam, 'night', AT, light=self.md + np.array([0, 0, .35]), seed=3, slab=.5)
             Lt, m = lh.paint_tower(cam, 'night', 1.0, AT, light=self.md * np.array([1, 1, .5]) + np.array([0, 0, .3]), masks=True)
             L = Lt + Li * (1 - Lt[..., 3:4])
-            fo = _foam(info['foam'])
+            # foam only where the waterline is not hidden behind nearer rock
+            al = Li[..., 3] > .5
+            bot = np.where(al.any(0), H - 1 - np.argmax(al[::-1], 0), -1)
+            segs = [(P, z) for (P, z) in info['foam'] if bot[int(np.clip(P.mean(0)[0], 0, W - 1))] - P.mean(0)[1] < 8]
+            fo = _foam(segs)
             return np.dstack([L, m['glass'], fo, Lt[..., 3]])
         M = cached('mid', mid)
         self.mid, self.glass, self.foam, self.towa = M[..., :4].copy(), M[..., 4].copy(), M[..., 5].copy(), M[..., 6].copy()
         del M
-        self.fg = cached('fg', lambda: island.paint_rocks(cam, fg_rocks(cam), 'night', light=self.md + np.array([0, 0, .2]), seed=8, sizes=(18, 9, 4.5), tex=.10, dabs=1.2)[0])
+        self.fg = cached('fg', lambda: island.slabs(island.paint_rocks(cam, fg_rocks(cam), 'night', light=self.md + np.array([0, 0, .2]), seed=8, sizes=(10, 5, 2.5), tex=.06)[0], 'night', seed=9, size=3.4, side=-1, dens=.7, chips=.8, keep=.15, upper=.45, rim=1.))
         self.gl = glitter_set(cam)
         self.lr = lamp_reflection(cam)
         self.seam = smooth(HZ - .5, HZ + 1.0, np.arange(H, dtype=f32))[:, None] * np.ones((1, W), f32)

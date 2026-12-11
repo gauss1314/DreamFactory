@@ -18,7 +18,7 @@ try:
 except Exception:                       # the sea lane's boat; a stand-in is drawn if it is missing
     boat = None
 
-VER = 'v7'
+VER = 'v8'
 AT = (0., 0., 5.6)
 ZD = AT[2] + lh.Z_DECK
 EAZ, YAW = -120., 22.                    # camera azimuth round the tower, view heading (deg, world)
@@ -132,8 +132,10 @@ class Shot:
         self.lean = F[..., 19:23].copy()
         del F
         self.gl = glitter_set(cam, sd)
-        self.thrift_at = self._clumps()
-        self.thrift = island.Thrift(self.thrift_at, 'dawn', seed=9, heads=3, blades=70)
+        self.tufts = self._tufts()
+        self.grass = island.Grass(self.tufts, seed=9, pal=[('#6c7458', '#78805c', '#646c58'), ('#959462', '#a2a066', '#8a8c5e'),
+                                                          ('#c6b872', '#d8c97e', '#cbbc72'), ('#efdea0', '#f8ebb8', '#e8d698')], wk=.05, lean=.4)
+        self.gy0 = int(max(0, min(t[1] - t[3] * 1.2 for t in self.tufts))) if self.tufts else H
         self.hdg = _boat_heading()
         # warm lamp light lying on the deck by the lantern wall
         x, y = grid()
@@ -142,14 +144,21 @@ class Shot:
         (bx, by), _ = cam.project(b)
         self.spill = (np.exp(-(((x - bx) / 420.) ** 2 + ((y - by) / 160.) ** 2)) * self.deck[..., 3]).astype(f32)
 
-    def _clumps(self):
-        """thrift rooted in the cracks of the gallery floor, along the foot of the rail and the lantern wall"""
+    def _tufts(self):
+        """grass rooted in the floor's joints: along the foot of the rail, the foot of the lantern wall, a few between
+        the flags; never under the otter's feet"""
+        r = np.random.default_rng(13)
         out = []
-        for az, rad, s in ((OAZ - 7, 2.72, .8), (OAZ + 9, 2.75, .7), (OAZ + 22, 2.7, .9), (OAZ + 34, 2.66, 1.0), (OAZ + 18, 1.72, .9), (OAZ + 40, 1.75, 1.1)):
-            P = _ring(az, rad, ZD)[0]
+        a1 = np.arange(OAZ - 26, OAZ + 50, 3.3); spots = [(az, 2.79) for az in a1 + r.uniform(-1, 1, len(a1))]
+        a2 = np.arange(OAZ - 10, OAZ + 70, 4.5); spots += [(az, 1.66) for az in a2 + r.uniform(-1.5, 1.5, len(a2))]
+        spots += [(az, 2.22) for az in r.uniform(OAZ - 20, OAZ + 60, 7)]
+        for az, rad in spots:
+            if abs(az - OAZ) < 5 or r.random() < .3: continue
+            P = _ring(az, rad + r.normal(0, .015), ZD)[0]
             (x, y), z = CAM.project(P)
-            if z > .3 and -40 < x < W + 40 and 0 < y < H + 20:
-                out.append((float(x), float(y), float(min(260., CAM.scale(P) * .26 * s))))
+            if z < .3 or not (-60 < x < W + 60 and 0 < y < H + 30): continue
+            sc = float(CAM.scale(P))
+            out.append((float(x), float(y), int(r.integers(7, 17)), sc * r.uniform(.10, .26), sc * r.uniform(.03, .07), float(z)))
         return out
 
     # ---------------------------------------------------------------- per frame
@@ -197,7 +206,7 @@ class Shot:
             img = _glow(img, lx, ly, lh.lamp_radius_px(CAM, AT) * zn, .30 * fl, '#ffc46b')
             img = img + (self._warp(self.glass, zn, dn) * .10 * fl)[..., None] * rgb('#ffb458')
             img = img + (self._warp(self.spill, zn, dn) * .07 * fl)[..., None] * rgb('#ffb458')
-        img = self._thrift(img, f)
+        img = self._grass(img, f)
         # the low rail it leans on goes between its body and its forearms: the otter draws its body,
         # hands the picture back for the rail, then draws the forearms resting on it
         M = self.marks(f)
@@ -221,19 +230,21 @@ class Shot:
         M['back_light'] = dict(self.M['back_light'], at=M['lamp'])
         return M
 
-    def _thrift(self, img, f):
-        y0 = int(max(0, min(c[1] for c in self.thrift_at) - 280)) if self.thrift_at else H
+    def _grass(self, img, f):
+        """the tufts in the wind (on twos), drawn on the floor's plate and carried by the near layer's dolly"""
+        y0 = self.gy0
         if y0 >= H: return img
-        cv = Canvas(H - y0, W, layer=True, color='#86906e')
-        for (x, y, sz) in self.thrift_at:
-            x, y = self._xf(x, y, f)
-            cv.strokes(arcs(np.array([x]), np.array([y - y0 + sz * .03]), np.zeros(1), sz * .9, 0., K=3), sz * .12, rgb('#8d7a98'), op=.45, seed=5, shape='round', bristle=.02)
+        cv = Canvas(H - y0, W, layer=True, color='#8a8c5e')
+        for (x, y, n, h, sp, z) in self.tufts:          # a little shade where each tuft roots
+            cv.strokes(arcs(np.array([x + sp * .3]), np.array([y - y0 + 1]), np.zeros(1), sp * 2.4, 0., K=3), sp * .35, rgb('#8d7a98'), op=.35, seed=5, shape='round', bristle=.02)
         t = f / 24.
-        gust = .7 + .5 * math.sin(t * .9) + .35 * math.exp(-((t - 7.5) / 1.2) ** 2)
+        wind = .85 + .35 * math.exp(-((t - 7.5) / 1.4) ** 2)
+        B = self.grass.B.copy(); self.grass.B[:, 1] -= y0
+        self.grass.draw(cv, f, wind=wind)
+        self.grass.B = B
+        L = np.zeros((H, W, 4), f32); L[y0:] = cv.layer()
         (zn, dn), _ = self.cams(f)
-        self.thrift.draw(cv, f, wind=gust, ox=self.CX - (self.CX + dn) / zn, oy=self.CY - self.CY / zn + y0 / zn, scale=zn, light=1)
-        img[y0:] = comp.over(img[y0:], cv.layer())
-        return img
+        return comp.over(img, self._warp(L, zn, dn))
 
     def _glitter(self, sea, f):
         g = self.gl
@@ -400,58 +411,150 @@ def _over4(a, b):
 
 
 # ================================================================= the gallery: floor, edge, railing, shadows
+def _cut(u0, u1, v0, v1, r, gap=.014, chip=.05, pchip=.18, wob=.006, n=4):
+    """hand-cut rectangle outline in metric (u, v): proud corners, nicked edges, now and then a chipped corner
+    (after The Last Page, balc_stone.cut)"""
+    u0, u1, v0, v1 = u0 + gap, u1 - gap, v0 + gap, v1 - gap
+    cs = [(u0, v0), (u1, v0), (u1, v1), (u0, v1)]
+    out = []
+    for k in range(4):
+        a = np.array(cs[k]); b = np.array(cs[(k + 1) % 4]); p = np.array(cs[k - 1])
+        e1 = b - a; L1 = np.linalg.norm(e1) + 1e-6; e0 = p - a; L0 = np.linalg.norm(e0) + 1e-6
+        c = chip * r.uniform(.12, .3) if r.random() > pchip else chip * r.uniform(.8, 1.9)
+        c0 = min(c * r.uniform(.6, 1.5), L0 * .4); c1 = min(c * r.uniform(.6, 1.5), L1 * .4)
+        A = a + e0 / L0 * c0; B = a + e1 / L1 * c1
+        out.append(A); out.append((A + B) / 2 + (a - (A + B) / 2) * (r.uniform(-.1, .55) if c > chip * .5 else .45)); out.append(B)
+        nn = np.array([-e1[1], e1[0]]) / L1
+        for t in np.linspace(0, 1, n + 2)[1:-1]:
+            q = a + e1 * t
+            if np.linalg.norm(q - a) > c1 * 1.2 and np.linalg.norm(q - b) > c1 * 1.2:
+                out.append(q + nn * abs(r.normal(0, wob)) + (nn * wob * 3.2 if r.random() < .06 else 0))
+    return np.array(out)
+
+
 def gallery(cam, light, seed=5):
-    """the gallery floor as a painted texture laid on its plane (flagstones round the lantern), and its outer edge"""
+    """the gallery floor: hand-cut flagstones round the lantern, each its own stone and pigment, worn at the edges,
+    strokes laid along the stone; the sun comes in low past the lantern, which throws a long violet shadow across
+    the floor; lichen in the damp ring by the rail.  Plus the slab's outer edge."""
     pal = lh.PAL['dawn']; st = pal['stone']
-    S = 300                                    # px per metre in the texture
-    M = 6.4
-    n = int(M * S)
     r = np.random.default_rng(seed)
-    cv = Canvas(n, n, color=rgb(st[4]))
-    yy, xx = (np.mgrid[0:n, 0:n].astype(f32) + .5) / S - M / 2
-    rad = np.hypot(xx, yy); th = np.arctan2(yy, xx)
-    # flagstones: two rings of radial slabs, each its own tone; joints dark, worn edges pale
-    lab = np.zeros((n, n), np.int32)
+    Lt = light / np.linalg.norm(light)
+    sh = Lt[:2] / np.linalg.norm(Lt[:2])
+    def P3(u, v, rm):                     # (arc length at radius rm, radius) -> world
+        a = u / rm
+        return np.stack([AT[0] + v * np.cos(a), AT[1] + v * np.sin(a), np.full(np.shape(v), ZD)], -1)
+    def shade_at(Q):
+        """sunlit 1 .. in the lantern's shadow 0 (a horizontal ray toward the sun passing the lantern wall)"""
+        rel = Q[..., :2] - np.array(AT[:2]); t = -(rel @ sh)
+        d = np.abs(rel[..., 0] * sh[1] - rel[..., 1] * sh[0])
+        return np.where((t > 0) & (d < 1.62), smooth(1.45, 1.75, d), 1.0)
+    c = Cel(W, H)
+    lab = np.zeros((H, W), np.int32)
+    blocks = []
+    # the joints: one dark wash under the whole floor
+    az = np.radians(np.arange(-180, 181, 2.))
+    for a0, a1 in zip(az[:-1], az[1:]):
+        q = np.array([[AT[0] + rr * math.cos(aa), AT[1] + rr * math.sin(aa), ZD] for rr, aa in ((1.6, a0), (1.6, a1), (lh.R_DECK, a1), (lh.R_DECK, a0))])
+        if (cam.cam(q)[..., 2] < .25).any(): continue
+        c.fill(cam.project(q)[0], plants_pick(st, .24) * np.array([.98, .96, 1.0], f32))
     k = 0
-    base = cv.img
-    for (r0, r1, nf) in ((1.6, 2.25, 22), (2.25, lh.R_DECK, 30)):
-        edges = np.sort(r.uniform(-math.pi, math.pi, nf))
-        for i in range(nf):
-            a0, a1 = edges[i], edges[(i + 1) % nf] + (2 * math.pi if i == nf - 1 else 0)
-            m = (rad >= r0) & (rad < r1) & (((th - a0) % (2 * math.pi)) < (a1 - a0))
-            k += 1; lab[m] = k
-            base[m] = plants_pick(st, .62 + r.normal(0, .06)) * (1 + r.normal(0, .02, 3).astype(f32))
-    # joints
-    j = np.zeros((n, n), f32)
-    for rr in (1.6, 2.25, lh.R_DECK):
-        j = np.maximum(j, np.exp(-((rad - rr) / .012) ** 2))
-    gx = cv2.Sobel(lab.astype(f32), cv2.CV_32F, 1, 0); gy = cv2.Sobel(lab.astype(f32), cv2.CV_32F, 0, 1)
-    j = np.maximum(j, cv2.GaussianBlur(((np.abs(gx) + np.abs(gy)) > 0).astype(f32), (0, 0), 1.6) * 1.5)
-    base[:] = base * (1 - .35 * np.clip(j, 0, 1)[..., None]) + rgb(st[1]) * .35 * np.clip(j, 0, 1)[..., None]
-    # weather: salt stains, a damp ring near the rail, lichen
-    base[:] = mottle(base, .05, seed + 1, .01, scales=(120, 40, 12))
-    wet = smooth(2.55, 2.9, rad) * (.5 + .5 * fbm(n, n, (90, 30), (1, .5), seed + 3))
-    base[:] = base * (1 - .18 * wet[..., None]) + rgb('#8d7a98') * .18 * wet[..., None]
-    g = repaint(base, (9, 4.5), seed=seed + 4, lab=lab, mask=(lab > 0).astype(f32), thr=(0, .01), density=.9, aspect=3.,
-                jit=(.006, .02, .022), op=.6, dry=.25, curve=.3, bristle=.05)
-    a = ((rad >= 1.58) & (rad <= lh.R_DECK)).astype(f32)
-    a = cv2.GaussianBlur(a, (0, 0), .8)
-    tex = np.dstack([g * a[..., None], a])
-    p0 = (AT[0] - M / 2, AT[1] - M / 2, ZD)
-    L = cam.warp_plane(tex, p0, (1, 0, 0), (0, 1, 0), M, M)
+    for (r0, r1, wr) in ((1.6, 2.22, (.42, .66)), (2.22, lh.R_DECK, (.5, .82))):
+        rm = (r0 + r1) / 2; U = 2 * math.pi * rm
+        u = r.uniform(0, .3)
+        while u < U - .1:
+            wdt = r.uniform(*wr); u1 = min(U, u + wdt)
+            if U - u1 < .2: u1 = U
+            o = _cut(u, u1, r0, r1, r, gap=.018, chip=.07, wob=.008)
+            Q = P3(o[:, 0], o[:, 1], rm)
+            zc = cam.cam(Q)[..., 2]
+            if (zc > .25).all():
+                S, _ = cam.project(Q)
+                if S[:, 0].max() > -40 and S[:, 0].min() < W + 40 and S[:, 1].max() > -40 and S[:, 1].min() < H + 40:
+                    ctr = P3(np.array([(u + u1) / 2]), np.array([rm]), rm)[0]
+                    lit = float(shade_at(ctr))
+                    v = .64 + r.normal(0, .085) - .10 * float(smooth(2.0, 1.6, rm)) - .05 * float(smooth(2.6, 2.95, rm))
+                    v = v - .22 * (1 - lit)
+                    col = plants_pick(st, v)
+                    col = col * (np.array([1.045, 1.0, .94], f32) * lit + np.array([.96, .95, 1.06], f32) * (1 - lit))
+                    q_ = r.random()
+                    if q_ < .18: col = col * np.array([1.05, 1.0, .93], f32)          # ochre flags
+                    elif q_ < .34: col = col * np.array([.96, .96, 1.05], f32)        # lavender flags
+                    k += 1
+                    c.fill(S, np.clip(col, 0, 1))
+                    cv2.fillPoly(lab, [np.round(S * 8).astype(np.int32)], k, cv2.LINE_8, 3)
+                    ta = P3(np.array([u, u1]), np.array([rm, rm]), rm); tp, _ = cam.project(ta)
+                    blocks.append((S, np.clip(col, 0, 1), math.atan2(*(tp[1] - tp[0])[::-1]), lit, k, (u, u1, r0, r1, rm)))
+            u = u1
+    rgba = c.rgba()
+    al = rgba[..., 3]
+    cv = Canvas(H, W, img=rgba[..., :3] / np.maximum(al[..., None], 1e-4), layer=True); cv.a = al.copy()
+    # strokes along each stone, its worn arrises, lichen, cracks
+    for (S, col, an, lit, kk, (u, u1, r0, r1, rm)) in blocks:
+        mn, mx = S.min(0), S.max(0); sz = mx - mn
+        th = max(2., min(sz) * .09)
+        n = int(min(220, max(6, sz[0] * sz[1] / (th * th * 16))))
+        x = r.uniform(mn[0], mx[0], n); y = r.uniform(mn[1], mx[1], n)
+        sd2 = np.array([1., -.3]) / 1.044
+        tg = ((x - (mn[0] + mx[0]) / 2) * sd2[0] + (y - (mn[1] + mx[1]) / 2) * sd2[1]) / (np.hypot(*sz) * .5 + 1)
+        cc = jit_color(np.repeat(col[None], n, 0) * (1 + (.14 * tg * lit + r.normal(0, .03, n))[:, None]).astype(f32), r, .008, .02, .03)
+        cv.strokes(arcs(x, y, an + r.normal(0, .12, n), th * r.uniform(2.5, 7, n), r.normal(0, .15, n)), th * r.uniform(.5, 1.1, n), np.clip(cc, 0, 1),
+                   r.uniform(.35, .8, n), r.uniform(0, .5, n), seed=kk, lab=lab, LAB=kk, bristle=.05)
+        # arrises: the edge toward the sun catches it, the far edge is a dark line
+        hi = np.clip(col * 1.2 + .06, 0, 1); lo = col * .62 + np.array([-.01, -.02, .03], f32)
+        ctr = S.mean(0)
+        for j in range(len(S)):
+            p0, p1 = S[j], S[(j + 1) % len(S)]; e = p1 - p0; Lq = np.hypot(*e)
+            if Lq < 3 or r.random() < .2: continue
+            nn = np.array([e[1], -e[0]]) / Lq
+            if nn @ ((p0 + p1) / 2 - ctr) < 0: nn = -nn
+            s_ = nn @ np.array([.6, -.8]) * (.4 + .6 * lit)
+            if abs(s_) < .15: continue
+            wdt = np.clip(min(sz) * .03, .8, 3.5)
+            A = p0 - nn * wdt * .7; B = p1 - nn * wdt * .7
+            if s_ < 0:      # the undercut on the shade side: a soft violet band inside the flag
+                A2 = p0 - nn * wdt * 2.2; B2 = p1 - nn * wdt * 2.2
+                cv.strokes(np.stack([A2 + (B2 - A2) * t for t in (0, .33, .66, 1)])[None], wdt * 2.4, np.clip(lo * 1.1, 0, 1), .32 * min(1, -s_ * 1.5), .3,
+                           seed=kk * 11 + j, shape='flat', lab=lab, LAB=kk, bristle=.04)
+            cv.strokes(np.stack([A + (B - A) * t for t in (0, .33, .66, 1)])[None], wdt * r.uniform(.6, 1.1), np.clip(hi if s_ > 0 else lo, 0, 1),
+                       min(1, abs(s_)) * r.uniform(.5, .9), r.uniform(0, .4), seed=kk * 7 + j, shape='round', lab=lab, LAB=kk, bristle=.04)
+        if rm > 2.5 and r.random() < .45:          # lichen in the damp ring by the rail
+            cx, cy = S[r.integers(len(S))] * .4 + ctr * .6
+            rad = min(sz) * r.uniform(.12, .3)
+            m = 22; aa = r.uniform(0, 2 * math.pi, m); qq = np.sqrt(r.uniform(.12, 1, m))
+            px = cx + np.cos(aa) * rad * qq; py = cy + np.sin(aa) * rad * .55 * qq
+            cols = np.stack([rgb(h) for h in ('#c8a870', '#b9a765', '#a7a58a', '#d4b884')])[r.integers(0, 4, m)]
+            cv.strokes(arcs(px, py, r.uniform(0, 3.1, m), rad * r.uniform(.1, .3, m), r.normal(0, .8, m)), np.maximum(.6, rad * r.uniform(.05, .14, m)),
+                       jit_color(cols, r, .01, .03, .04), r.uniform(.3, .75, m), .2, seed=kk + 900, lab=lab, LAB=kk)
+        if r.random() < .22:                       # a crack
+            a0 = S[r.integers(len(S))]; b0 = ctr + (ctr - a0) * r.uniform(-.2, .5)
+            n_ = 6; nn = np.array([-(b0 - a0)[1], (b0 - a0)[0]]) / (np.hypot(*(b0 - a0)) + 1e-6)
+            pts = np.array([a0 + (b0 - a0) * t + nn * r.normal(0, 3) * (0 < t < 1) for t in np.linspace(0, 1, n_)])
+            cv.strokes(pts[None, ::max(1, n_ // 5)][:, :5] if False else pts[None, :5], max(.6, min(sz) * .012), col * .6, .7, 0, seed=kk + 1300, shape='taper', lab=lab, LAB=kk)
+    # the long violet shadow of the lantern across the floor, and the sun's warmth beside it, as one soft wash
+    ys, xs = np.mgrid[0:H, 0:W].astype(f32)
+    G = np.zeros((H, W), f32)
+    for (S, col, an, lit, kk, _) in blocks:
+        cv2.fillPoly(G, [np.round(S * 8).astype(np.int32)], float(lit), cv2.LINE_8, 3)
+    G = cv2.GaussianBlur(G, (0, 0), 6)
+    img = cv.img * (1 + .04 * (G[..., None] - .5))
+    L = np.dstack([img * cv.a[..., None], cv.a])
     # the slab's outer edge, seen from just above: a band below the rim, lit by the low sun
     c = Cel(W, H)
     az = np.arange(-180, 181, 2.)
     for a0, a1 in zip(az[:-1], az[1:]):
         q = np.vstack([_ring([a0, a1], lh.R_DECK, ZD), _ring([a1, a0], lh.R_DECK, ZD - .26)])
-        zc = cam.cam(q)[..., 2]
-        if (zc < .2).any(): continue
+        if (cam.cam(q)[..., 2] < .2).any(): continue
         nrm = np.array([math.cos(math.radians(a0 + 1)), math.sin(math.radians(a0 + 1)), 0])
         if (cam.eye - q.mean(0)) @ nrm <= 0: continue
-        v = .3 + .55 * max(0., float(nrm @ (light / np.linalg.norm(light))))
-        c.fill(cam.project(q)[0], plants_pick(st, v))
+        v = .3 + .55 * max(0., float(nrm @ Lt))
+        c.fill(cam.project(q)[0], plants_pick(st, v + r.normal(0, .02)))
+    for a0, a1 in zip(az[:-1:3], az[3::3]):          # the worn lip catches the sun
+        q = _ring(np.linspace(a0, a1, 4), lh.R_DECK, ZD + .005)
+        if (cam.cam(q)[..., 2] < .2).any() or r.random() < .2: continue
+        nrm = np.array([math.cos(math.radians(a0)), math.sin(math.radians(a0)), 0])
+        if (cam.eye - q.mean(0)) @ nrm <= 0: continue
+        c.line(cam.project(q)[0], max(1., float(cam.scale(q[1])) * .02), mix(plants_pick(st, .9), rgb('#ffe8c8'), .3), (.2, .2), .3, seed=int(a0) + 500, alpha=.7 * max(0., float(nrm @ Lt)) + .2)
     E = c.layer()
-    # rim highlight on the slab lip
     return _over4(L, E), E[..., 3]
 
 

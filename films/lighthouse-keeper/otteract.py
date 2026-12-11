@@ -782,7 +782,7 @@ def _reach(P, key, target, V=None):
     """where a paw really ends up (arm length clamps it), body space"""
     side = -1 if key == 'L' else 1
     ax = P.get('armx' + key, 1.0)
-    _, pw = O.ik2(_shoulder(P, side), target, 9.4 * ax, 8.8 * ax, P['elb' + key])
+    _, pw = O.ik2(_shoulder(P, side), target, O.ARM1 * ax, O.ARM2 * ax, P['elb' + key])
     return pw
 
 
@@ -937,7 +937,6 @@ def act_s7(f, M):
                 q = q * (1 - back) + np.array([8.0, 42.0, -6.0]) * back
                 P = lean(P, (.26 * (1 - reach) + .12 * reach) * (1 - back))
                 P['pawL'] = tuple(q)
-                P['armxL'] = 1.0 + .2 * reach * (1 - back)        # the last little stretch to the wick
                 P['pawR'] = (14.5 + 3 * reach, 47.0 + 2 * reach, 4.0)
                 P['hpitch'] = .05 * reach; P['look'] = (.6, .1)
                 P['ears'] = .2
@@ -1024,7 +1023,6 @@ def act_s9(f, M):
         P = stretch(P, 4.0 * wv)
         P['pawL'] = (keepL[0], keepL[1] - 2.0 * wv, keepL[2])   # the other forearm stays on the bar
         P['shrugR'] = 6.0 * wv
-        P['armxR'] = 1.0 + .3 * wv
         # the paw goes up out to the side, clear of the head, and swings side to side
         up_ = _shoulder(P, 1) + np.array([1.0, 22.0 + 2.0 * abs(sw), 14.0 + 6.0 * sw])
         P['pawR'] = tuple(np.array(P['pawR'], float) * (1 - wv) + up_ * wv)
@@ -1048,7 +1046,7 @@ def act_s9(f, M):
     p = Perf(x, feet, k, yaw, P, tilt=.10, env=env)
     # contact: the near forearm where it crosses the bar
     sh = _shoulder(P, 1)
-    el, pw = O.ik2(sh, np.asarray(P['pawR'] if wv <= 0 else P['pawL'], float), 9.4, 8.8, P['elbR'] if wv <= 0 else P['elbL'])
+    el, pw = O.ik2(sh, np.asarray(P['pawR'] if wv <= 0 else P['pawL'], float), O.ARM1, O.ARM2, P['elbR'] if wv <= 0 else P['elbL'])
     a2, b2 = V0.p(el)[:2], V0.p(pw)[:2]
     best = min((a2 * (1 - t) + b2 * t for t in np.linspace(0, 1, 21)), key=lambda q: _dpoly(q, rail))
     p.points = {'elbow': best}

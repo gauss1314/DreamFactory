@@ -206,7 +206,7 @@ class Sweep:
 class Env:
     """light toward dir (screen dx, dy), colour, strength; ambient tint; dark = silhouette amount"""
 
-    def __init__(self, light=None, amb='#2c2a48', dark=0.0, rim=1.0, thr=.08, glint=None, front=.55, line=None, flat=0.0, tint=0.0):
+    def __init__(self, light=None, amb='#2c2a48', dark=0.0, rim=1.0, thr=.08, glint=None, front=.55, line=None, flat=0.0, tint=0.0, rim2=.8, rim2col='#8ea6d6'):
         light = light or dict(dir=(1, -.4), color='#fff2d8', amt=.6)
         dx, dy = light['dir']
         self.L2 = unit([dx, dy])
@@ -219,6 +219,8 @@ class Env:
         self.line = rgb(line or PAL['line'])
         self.flat = flat
         self.tint = tint                 # a strong coloured key (lightning): lit side takes the light's colour
+        self.rim2 = rim2                 # a cool sky rim on the edge turned away from the key
+        self.rim2col = rgb(rim2col) if isinstance(rim2col, str) else np.asarray(rim2col, f32)
         self._cache = {}
 
     def colors(self, name):
@@ -275,7 +277,8 @@ class Piece:
     """one cel: smooth union of prims, one base material"""
 
     def __init__(self, name, prims, base='fur', k=2.0, z=None, roots=(), lw=1.0, ink=True, spiky=0.0, rim=1.0, lifts=None,
-                 inner_lines=(), shadow=True, kz=1.5):
+                 inner_lines=(), shadow=True, kz=1.5, tufts=None, tuft_amp=1.2, tuft_freq=.32, jag=.16):
+        self.tufts, self.tuft_amp, self.tuft_freq, self.jag = tufts, tuft_amp, tuft_freq, jag
         self.name, self.prims, self.base, self.ks, self.zkey = name, prims, base, k, z
         self.roots, self.lw, self.ink, self.spiky, self.rim_amt = roots, lw, ink, spiky, rim
         self.lifts, self.inner_lines, self.shadow, self.kz = lifts, inner_lines, shadow, kz
@@ -298,7 +301,7 @@ def render_piece(P, V, env, seed, clipfn=None):
     X, Y = np.meshgrid(xs, ys)
     ks = P.ks * k
     kz = P.kz * k
-    D = None; Sc = []; At = []
+    D = None; Sc = []; At = []; PLs = []
     for q in P.prims:
         d, z, n, Ul = q.eval(X, Y)
         D = d if D is None else smin(D, d, ks)
@@ -312,7 +315,7 @@ def render_piece(P, V, env, seed, clipfn=None):
             Pl = Nl = None
         fields = q.mat(Pl, Nl, Ul) if q.mat is not None else {}
         fields = {c: np.minimum(v, -d / k) for c, v in fields.items()}
-        Sc.append(score); At.append((n, fields))
+        Sc.append(score); At.append((n, fields)); PLs.append(Pl)
     Sc = np.stack(Sc); Sc -= Sc.max(0, keepdims=True); Wt = np.exp(Sc); Wt /= Wt.sum(0, keepdims=True)
     N = sum(Wt[i][None] * At[i][0] for i in range(len(P.prims)))
     N /= np.sqrt((N * N).sum(0)) + 1e-9
@@ -320,8 +323,19 @@ def render_piece(P, V, env, seed, clipfn=None):
     F = {}
     for c in used:
         F[c] = sum(Wt[i] * (At[i][1][c] if c in At[i][1] else -4.0) for i in range(len(P.prims)))
+    # local surface position (body or head space) of what is seen at each pixel: fur cuts ride on it
+    PL = None
+    if all(p_ is not None for p_ in PLs):
+        PL = sum(Wt[i][None] * PLs[i] for i in range(len(P.prims)))
     # boil the drawing: whole-cel wobble, seeded by the drawing number
     D = D + _boil(X, Y, seed * 7 + _sh(P.name) % 997, .45, 55.0 + 8 * k)
+    if PL is not None and P.tufts is not None:
+        # tufts cut into the silhouette: sawtooth locks laid along the body, where the design has them
+        wgt = P.tufts(PL)
+        ph = (PL[0] * .37 + PL[1] * .61 + PL[2] * .43) * P.tuft_freq + .15 * np.sin(PL[0] * .9 + PL[2] * .7)
+        t_ = ph % 1.0
+        spike = np.clip(1 - t_ / .62, 0, 1) ** 1.15
+        D = D - wgt * spike * (P.tuft_amp * k) * (D > -2.5 * k)
     if P.spiky > 0:
         cx_ = np.mean([q.bb[0] + q.bb[2] for q in P.prims]) / 2; cy_ = np.mean([q.bb[1] + q.bb[3] for q in P.prims]) / 2
         th_ = np.arctan2(Y - cy_, X - cx_)
@@ -334,6 +348,11 @@ def render_piece(P, V, env, seed, clipfn=None):
         D = D - P.spiky * (1.9 * k + 1.0) * lock * patch * (D > -3 * k)
     L = env.L
     ndl = N[0] * L[0] + N[1] * L[1] + N[2] * L[2]
+    if PL is not None and P.jag > 0:
+        # the shadow edge is cut like fur: teeth laid out on the surface, so they ride with the body
+        ph2 = (PL[0] * .5 + PL[1] * .8 + PL[2] * .55) * .48 + .2 * np.sin(PL[1] * .7 - PL[2] * .5)
+        tooth = np.abs((ph2 % 1.0) - .5) * 2
+        ndl = ndl + (tooth ** 1.4 - .4) * P.jag
     l2 = N[0] * env.L2[0] + N[1] * env.L2[1]
     nz = N[2]
     chans = [D, ndl, l2, nz] + [F[c] for c in used]
@@ -343,6 +362,14 @@ def render_piece(P, V, env, seed, clipfn=None):
         if G.ndim == 2: G = G[..., None]
     G = G[:h, :w]
     D1, ndl1, l21, nz1 = G[..., 0], G[..., 1], G[..., 2], G[..., 3]
+    if P.tufts is not None or P.spiky > 0:
+        # tuft tips must stay attached: drop any island of fill cut off from the main shape
+        m8 = (D1 < 0).astype(np.uint8)
+        nlab, lab, st, _ = cv2.connectedComponentsWithStats(m8, connectivity=8)
+        if nlab > 2:
+            keep = 1 + int(np.argmax(st[1:, cv2.CC_STAT_AREA]))
+            far = cv2.dilate((lab == keep).astype(np.uint8), np.ones((3, 3), np.uint8)) == 0
+            D1 = np.where(far, np.maximum(D1, .6), D1)
     alpha = np.clip(.5 - D1, 0, 1)
     if clipfn is not None:
         alpha = alpha * clipfn(ox, oy, w, h)
@@ -370,8 +397,14 @@ def render_piece(P, V, env, seed, clipfn=None):
         col = col * (1 - a) + cc * a
         rmc = rmc if c != 'cream' else rmc
     col = col * (1 - rim[..., None] * .9) + rmc[None, None] * rim[..., None] * .9
+    if env.rim2 > 0:
+        rw2 = min(.9 * k, 3.0 + .3 * k) + 1.0
+        r2 = np.clip(D1 + rw2 + .5, 0, 1) * np.clip((.7 - nz1) * 5, 0, 1) * np.clip((-.12 - l21) * 4, 0, 1) * P.rim_amt
+        r2 = np.clip((r2 - .5) / .12 + .5, 0, 1)
+        c2 = env.rim2col * (1 - env.dark * .3)
+        col = col * (1 - r2[..., None] * env.rim2) + c2[None, None] * r2[..., None] * env.rim2
     rgba = np.concatenate([col * alpha[..., None], alpha[..., None]], -1).astype(f32)
-    info = dict(D=D1, sh=sh, alpha=alpha, ox=ox, oy=oy, w=w, h=h, ndl=ndl1, F={c: G[..., 4 + i] for i, c in enumerate(used)})
+    info = dict(k=k, D=D1, sh=sh, alpha=alpha, ox=ox, oy=oy, w=w, h=h, ndl=ndl1, F={c: G[..., 4 + i] for i, c in enumerate(used)})
     return rgba, ox, oy, info
 
 
@@ -381,8 +414,9 @@ def _contours(info, step=2.0):
     out = []
     gy, gx = np.gradient(D)
     h, w = D.shape
+    amin = (2.5 + .9 * info.get('k', 3.0)) ** 2
     for c in cs:
-        if len(c) < 12: continue
+        if len(c) < 12 or cv2.contourArea(c) < amin: continue
         p = c[:, 0, :].astype(float)
         xi = np.clip(p[:, 0].astype(int), 0, w - 1); yi = np.clip(p[:, 1].astype(int), 0, h - 1)
         d = D[yi, xi]; gxx = gx[yi, xi]; gyy = gy[yi, xi]; gn = gxx * gxx + gyy * gyy + 1e-6
@@ -543,6 +577,9 @@ def ik2(a, b, l1, l2, hint):
     return e, a + u * L2
 
 
+ARM1, ARM2, PAW = 10.0, 12.2, 2.8          # shoulder-elbow, elbow-paw centre, wrist-paw centre (body units)
+
+
 def frame_from(f):
     """rotation whose first column is f"""
     f = unit(f); up = np.array([0, 1.0, 0]) if abs(f[1]) < .9 else np.array([1.0, 0, 0])
@@ -569,9 +606,12 @@ def build(P, V):
     pel, che, nek = np.array(P['pelvis'], float), np.array(P['chest'], float), np.array(P['neck'], float)
     torso = [Cone(pel, che, P['rp'], P['rc'], mat_body, fr_b), Cone(che, nek, P['rc'], P['rn'], mat_body, fr_b),
              Ell(pel + [0, -6, 0], (P['rp'] * .98, P['rp'] * .62, P['rp'] * .92), mat=mat_body, frame=fr_b)]
-    pieces.append(Piece('torso', torso, 'fur', k=4.0, spiky=P['wet']))
+    pieces.append(Piece('torso', torso, 'fur', k=4.0, spiky=P['wet'],
+                        tufts=lambda PL: .9 * np.clip((PL[1] - 36) / 6, 0, 1) * np.clip((PL[0] - 1) / 5, 0, 1)
+                        + .5 * np.clip((PL[1] - 14) / 8, 0, 1) * np.clip((-PL[0] - 6) / 5, 0, 1), tuft_amp=1.3))
     # ---- head
     ear_fl = P['ears']
+    ears_ = []
     hp = [Ell(H([0, 0, 0]), (12.6, 11.6, 14.6), HR(np.eye(3)), mat_head(), fr_h),
           Ell(H([2.5, -4.5, 0]), (10.5, 8.0, 13.2), HR(np.eye(3)), mat_head(), fr_h),
           Ell(H([10.5, -3.6, 0]), (8.2, 6.2, 8.8), HR(np.eye(3)), mat_head(), fr_h),
@@ -585,18 +625,30 @@ def build(P, V):
         Re = rot((0, 0, 1), a * 1.0) @ rot((1, 0, 0), s * (.45 + .75 * ear_fl))
         ec = [-3.0 - 5.0 * ear_fl, 8.2 - 4.6 * ear_fl, s * (11.6 + .2 * ear_fl)]
         hp.append(Ell(H(ec), (1.8 - .3 * ear_fl, 4.0 - 1.0 * ear_fl, 4.5 - .4 * ear_fl), HR(Re), mat_ear, fr_h))
-    pieces.append(Piece('head', hp, 'fur', k=2.6, spiky=P['wet'], kz=1.2))
-    # ---- arms
+        ears_.append((H(ec), HR(Re), np.array([1.8 - .3 * ear_fl, 4.0 - 1.0 * ear_fl, 4.5 - .4 * ear_fl])))
+    pieces.append(Piece('head', hp, 'fur', k=2.6, spiky=P['wet'], kz=1.2, tuft_amp=1.0, tuft_freq=.46,
+                        tufts=lambda PL: np.clip((PL[1] - 4.0) / 3, 0, 1) * np.clip((5 - PL[0]) / 4, 0, 1)
+                        + 1.2 * np.clip((-PL[1] - 1.0) / 2.5, 0, 1) * np.clip((np.abs(PL[2]) - 7.5) / 2.5, 0, 1) * np.clip((9 - PL[0]) / 4, 0, 1)))
+    # ---- arms: shoulder, upper arm, elbow, forearm, wrist, a palm and four toes
     for s_, key in ((-1, 'L'), (1, 'R')):
         sh_ = che + [1.0, 3.5, s_ * 10.0] + np.array([.6, 1.0, -s_ * .3]) * P.get('shrug' + key, 0.0)
         paw = np.array(P['paw' + key], float)
-        ax = P.get('armx' + key, 1.0)                  # a cheat for big reaches (a wave over the head)
-        el, pw = ik2(sh_, paw, 9.4 * ax, 8.8 * ax, P['elb' + key])
+        ax = P.get('armx' + key, 1.0)
+        el, pw = ik2(sh_, paw, ARM1 * ax, ARM2 * ax, P['elb' + key])
         fa = unit(pw - el)
-        prim = [Sweep([sh_ + [-.5, 2.0, 0], sh_, el, pw], [5.6, 5.3, 4.3, 3.6], None, fr_b),
-                Ell(pw + fa * 1.6, (4.2, 3.5, 3.9), frame_from(fa), mat_paw, fr_b)]
-        pc = Piece('arm' + key, prim, 'fur', k=1.4, roots=[(sh_, 7.0)], spiky=P['wet'] * .6)
-        pc.toes = (pw + fa * 1.6, fa, 4.2)
+        Rf = frame_from(fa); lat, upv = Rf[:, 2], Rf[:, 1]
+        wr = pw - fa * PAW
+        prim = [Sweep([sh_ + [-.5, 2.0, 0], sh_, sh_ * .55 + el * .45 + upv * .4, el, el * .45 + wr * .55, wr],
+                      [6.0, 5.8, 5.3, 4.1, 3.9, 3.1], None, fr_b),
+                Ell(pw - fa * .4, (3.5, 2.5, 3.4), Rf, mat_paw, fr_b)]
+        for j, q in enumerate((-2.1, -.7, .7, 2.1)):
+            prim.append(Ell(pw + fa * (2.5 - .4 * abs(q)) + lat * q * 1.12 + upv * .25, (2.15, 1.6, 1.55), Rf, mat_paw, fr_b))
+        pc = Piece('arm' + key, prim, 'fur', k=.55, roots=[(sh_, 7.5)], spiky=P['wet'] * .6, jag=.14,
+                   tufts=lambda PL: .35 * np.clip((PL[1] - 30) / 8, 0, 1), tuft_amp=.8)
+        pc.toes = (pw, fa, 3.0)
+        pc.claws = [(pw + fa * (4.0 - .4 * abs(q)) + lat * q * 1.12 + upv * .25, fa) for q in (-2.1, -.7, .7, 2.1)]
+        pc.creases = [(pw + fa * (2.6 - .4 * abs(q)) + lat * q * 1.12 + upv * 1.2, pw + fa * (1.2 - .3 * abs(q)) + lat * q * 1.05 + upv * 1.3)
+                      for q in (-1.4, 0.0, 1.4)]
         pieces.append(pc)
     # ---- legs: a round haunch, a short shin and a big webbed foot
     for s_, key in ((-1, 'L'), (1, 'R')):
@@ -605,9 +657,12 @@ def build(P, V):
         kn, an = ik2(hip, ft, 8.0, 7.5, (1, .2, s_ * .25))
         fp = P['fp' + key]
         fd = unit([math.cos(fp), math.sin(fp), s_ * .14])
+        Rfd = frame_from(fd); latf = Rfd[:, 2]
         prim = [Sweep([hip, kn, an], [8.4, 5.6, 3.8], None, fr_b),
-                Ell(an + fd * 4.2 + [0, -.4, 0], (6.4, 2.6, 4.3), frame_from(fd), mat_paw, fr_b)]
-        pc = Piece('leg' + key, prim, 'fur', k=1.8, roots=[(hip, 10.0)])
+                Ell(an + fd * 3.6 + [0, -.4, 0], (5.4, 2.5, 4.1), Rfd, mat_paw, fr_b)]
+        for q in (-2.6, -.9, .9, 2.6):
+            prim.append(Ell(an + fd * (8.0 - .4 * abs(q)) + latf * q * 1.1 + [0, -.7, 0], (1.9, 1.5, 1.5), Rfd, mat_paw, fr_b))
+        pc = Piece('leg' + key, prim, 'fur', k=1.1, roots=[(hip, 10.0)], tufts=lambda PL: .45 * np.clip((-PL[0] - 2) / 5, 0, 1) * np.clip((PL[1] - 6) / 6, 0, 1))
         pc.toes = (an + fd * 4.2 + [0, -.4, 0], fd, 6.4)
         pieces.append(pc)
     # ---- tail: thick at the root, tapering, one smooth sweep
@@ -618,7 +673,7 @@ def build(P, V):
     nc = nek + [0.4, .4, 0]
     rn_here = P['rn'] + .3
     pieces.append(scarf_piece(P, V, nc, fr_b, rn_here))
-    geo = dict(hd=hd, Rh=Rh, H=H, fr_h=fr_h, nc=nc)
+    geo = dict(hd=hd, Rh=Rh, H=H, fr_h=fr_h, nc=nc, ears=ears_)
     return pieces, geo
 
 
@@ -666,17 +721,23 @@ def scarf_piece(P, V, nc, fr_b, rn):
 
 
 def toes(cel, pc, V, env, k, lw):
-    """three short strokes splitting the webbed toes at the tip of a paw or foot"""
-    c, fa, ln = pc.toes
-    Rm = frame_from(fa); lat = Rm[:, 2]; up = Rm[:, 1]
-    tip = c + fa * ln * .78
-    for j, q in enumerate((-1.25, 0.0, 1.25)):
-        a = tip + lat * q * 1.05 - fa * ln * .28 + up * .6
-        b = tip + lat * q * 1.2 + fa * ln * .12 + up * .9
-        p = V.p(np.array([a, b]))
-        nrm = V.d(up * .3 + fa * .7)
-        if nrm[2] < -.35: continue
-        cel.line(p[:, :2], max(.9, lw * .6), env.line, (.1, .5), .2, seed=500 + j, alpha=.85)
+    """small pale claws at the toe tips (visible ones only)"""
+    for j, (a, b) in enumerate(getattr(pc, 'creases', ()) if k > 2.0 else ()):
+        if V.d(b - a)[2] < -.9: continue
+        p = V.p(np.array([a, b]))[:, :2]
+        cel.line(p, max(.7, lw * .55), env.line, (.1, .6), .1, seed=650 + j, alpha=.85)
+    cl = getattr(pc, 'claws', None)
+    if not cl: return
+    col = mix(rgb('#e6dccb'), env.col, .2) * (1 - .6 * env.dark) + env.amb * .3 * env.dark
+    for j, (b, fa) in enumerate(cl):
+        p = V.p(np.array([b, b + fa * 1.5 + [0, -.35, 0]]))
+        if V.d(fa)[2] < -.6: continue
+        d2 = p[1, :2] - p[0, :2]; L = np.hypot(*d2)
+        if L < .8: continue
+        nrm = np.array([-d2[1], d2[0]]) / L * max(.55, .32 * k)
+        tri = np.array([p[0, :2] + nrm, p[1, :2], p[0, :2] - nrm])
+        cel.fill(tri, col, .95)
+        cel.line(tri[[0, 1]], max(.6, lw * .35), env.line, (.1, .5), .1, seed=600 + j, alpha=.7)
 
 
 def scarf_ribs(cel, pc, V, env, k, lw):
@@ -718,7 +779,7 @@ def draw_eye(cel, V, geo, P, env, s, k, zbuf, lw):
     t1 = unit(np.cross(Rh @ [0, 1, 0], n)) * s * -1    # horizontal on the face, pointing forward-ish
     t1 = unit(Rh @ [1, 0, 0] - n * ((Rh @ [1, 0, 0]) @ n))
     t2 = unit(np.cross(n, t1)) * (1 if (np.cross(n, t1) @ (Rh @ [0, 1, 0])) > 0 else -1)
-    a, b = 3.25, 3.9
+    a, b = 3.75, 4.45
     ph = np.linspace(0, 2 * np.pi, 40, endpoint=False)
     E = lambda u, v: V.p(c[None] + np.outer(u * a, t1) + np.outer(v * b, t2))[:, :2] if np.ndim(u) else V.p(c + u * a * t1 + v * b * t2)[:2]
     outline = E(np.cos(ph), np.sin(ph))
@@ -733,16 +794,18 @@ def draw_eye(cel, V, geo, P, env, s, k, zbuf, lw):
     if bl < .92 and lid - low > .15:
         cel.ctx.save()
         cel.clip(outline)
-        cel.fill(outline, env_eye(env, PAL['eye']))
-        # iris: a dark brown ring, the pupil and the glints follow the look
-        ic = np.array([lx * .32, ly * .25 - .05])
+        cel.fill(outline, env_eye(env, '#e8dccb'))               # a sliver of white at the corners
+        # iris in layers: a dark rim, warm brown, an amber crescent below, the lid's shadow above
+        ic = np.array([lx * .30, ly * .22 - .04])
         th = np.linspace(0, 2 * np.pi, 32, endpoint=False)
-        iris = E(ic[0] + .86 * np.cos(th), ic[1] + .9 * np.sin(th))
-        cel.fill(iris, env_eye(env, PAL['iris']))
-        cres = E(ic[0] + .62 * np.cos(th), ic[1] - .30 + .52 * np.sin(th))
-        cel.fill(cres, env_eye(env, '#5a3a2c'), .9)
-        pup = E(ic[0] + .55 * np.cos(th), ic[1] + .1 + .6 * np.sin(th))
-        cel.fill(pup, env_eye(env, PAL['eye']))
+        iris = E(ic[0] + .9 * np.cos(th), ic[1] + .94 * np.sin(th))
+        cel.fill(iris, env_eye(env, '#24141a'))
+        cel.fill(E(ic[0] + .8 * np.cos(th), ic[1] + .84 * np.sin(th)), env_eye(env, '#5c3420'))
+        cel.fill(E(ic[0] + .66 * np.cos(th), ic[1] - .26 + .55 * np.sin(th)), env_eye(env, '#9a5a2e'))
+        cel.fill(E(ic[0] + .42 * np.cos(th), ic[1] - .52 + .28 * np.sin(th)), env_eye(env, '#cf8f4a'), .9)
+        cel.fill(E(np.cos(th) * 1.3, .62 + .5 * np.sin(th)), env_eye(env, '#1a1014'), .55)   # the lid's shadow
+        pup = E(ic[0] + .46 * np.cos(th), ic[1] + .08 + .5 * np.sin(th))
+        cel.fill(pup, env_eye(env, '#100a0c'))
         # glints: a big one toward the light and the lamp's small reflection
         L2 = env.L2
         hx = (L2[0] * .45 * (1 if (t1 @ V.M.T[0] if False else 1) else 1))
@@ -755,9 +818,9 @@ def draw_eye(cel, V, geo, P, env, s, k, zbuf, lw):
         except np.linalg.LinAlgError:
             uv = np.array([.5, .5])
         g0 = ic * .5 + uv * .42 + [0, .12]
-        cel.fill(E(g0[0] + .30 * np.cos(th), g0[1] + .34 * np.sin(th)), env.glint)
-        g1 = ic * .5 - uv * .38 + [0, -.32]
-        cel.fill(E(g1[0] + .13 * np.cos(th), g1[1] + .11 * np.sin(th)), mix(env.col, env.glint, .4), .9)
+        cel.fill(E(g0[0] + .31 * np.cos(th), g0[1] + .35 * np.sin(th)), env.glint)
+        g1 = ic * .5 - uv * .38 + [0, -.30]
+        cel.fill(E(g1[0] + .15 * np.cos(th), g1[1] + .13 * np.sin(th)), mix(env.col, env.glint, .5), .95)
         # lids
         if bl > .02 or sq > .02:
             fu, fs_ = env.colors('fur')[:2]
@@ -779,8 +842,12 @@ def draw_eye(cel, V, geo, P, env, s, k, zbuf, lw):
             uu2 = uu * np.maximum(ww, .3) * 1.05
             cel.line(E(uu2, yy), lw * 1.6, env.line, (.15, .25), .2, seed=int(s * 7 + 50))
         else:
-            topl = E(np.cos(np.linspace(.08, np.pi - .08, 20)) * 1.04, np.sin(np.linspace(.08, np.pi - .08, 20)) * 1.04)
-            cel.line(topl, lw * 1.7, env.line, (.2, .3), .2, seed=int(s * 7 + 50), wfun=lambda t: .5 + .9 * np.sin(np.pi * t) ** .6)
+            # a heavy upper lid line with a flick at the outer corner, a light lower line
+            tt_ = np.linspace(.05, np.pi - .1, 22)
+            topl = np.vstack([E(np.cos(tt_) * 1.05, np.sin(tt_) * 1.05), E(-1.32, .42), E(-1.55, .62)])
+            cel.line(topl, lw * 2.5, env.line, (.12, .35), .2, seed=int(s * 7 + 50), wfun=lambda t: .45 + .9 * np.sin(np.pi * np.clip(t * 1.1, 0, 1)) ** .5)
+            bt_ = np.linspace(np.pi + .5, 2 * np.pi - .25, 12)
+            cel.line(E(np.cos(bt_) * 1.03, np.sin(bt_) * 1.03), lw * .7, env.line, (.4, .3), .2, seed=int(s * 7 + 53), alpha=.8)
         if sq > .02:
             uu2 = uu * .95
             cel.line(E(uu2, low + .35 * (1 - uu2 ** 2) * sq), lw * 1.0, env.line, (.3, .3), .2, seed=int(s * 7 + 51))
@@ -790,6 +857,39 @@ def draw_eye(cel, V, geo, P, env, s, k, zbuf, lw):
         yy = -.15 - .45 * (1 - uu ** 2) + .9 * sq * (1 - uu ** 2)
         cel.line(E(uu, yy), lw * 1.7, env.line, (.25, .25), .2, seed=int(s * 7 + 52), wfun=lambda t: .5 + .9 * np.sin(np.pi * t) ** .6)
     return dict(c=V.p(c)[:2], z=zc)
+
+
+def fur_strokes(cel, V, geo, P, env, k, lw, zinfo):
+    """a few hand strokes of fur: inside the ears, over the brows, on the cheeks"""
+    if k < 2.2: return
+    H, Rh = geo['H'], geo['Rh']
+    z, ox, oy = zinfo
+
+    def vis(q3):
+        sp = V.p(q3)
+        xi, yi = int(sp[0] - ox), int(sp[1] - oy)
+        return 0 <= yi < z.shape[0] and 0 <= xi < z.shape[1] and sp[2] >= z[yi, xi] - 1.4 * k
+
+    w = max(.7, lw * .5)
+    dark = mix(rgb(PAL['fur_sh']), env.line, .5)
+    pale = mix(rgb('#e8d2b6'), env.col, .2) * (1 - .7 * env.dark) + env.amb * .3 * env.dark
+    # ears: pale tufts from the base up into the opening
+    for j, (c, Re, rr) in enumerate(geo['ears']):
+        for i, q in enumerate((-.45, 0.0, .45)):
+            a = c + Re @ np.array([rr[0] * .9, -rr[1] * .55, rr[2] * q * .6])
+            b = c + Re @ np.array([rr[0] * .9, rr[1] * (.25 + .15 * (i == 1)), rr[2] * q * .35])
+            if not (vis(a) or vis(b)): continue
+            p = V.p(np.array([a, (a + b) / 2 + Re @ [0, 0, .3], b]))[:, :2]
+            cel.line(spl(p), w * 1.3, pale, (.05, .9), .1, seed=700 + 10 * j + i, alpha=.9)
+    # brows and cheeks: short strokes laid along the fur
+    for s_ in (-1, 1):
+        for i, (f0, u0, r0, df, du) in enumerate(((7.0, 8.4, 5.2, -1.6, 1.4), (5.0, 9.6, 6.6, -1.8, 1.2), (3.2, 10.2, 8.4, -1.8, .9),
+                                                   (4.0, -5.0, 11.6, -2.0, -1.0), (1.5, -4.2, 12.8, -2.0, -.8))):
+            c, n = ell_surface(H([0, 0, 0]), np.array([12.6, 11.6, 14.6]), Rh, [f0 / 12.6, u0 / 11.6, s_ * r0 / 14.6])
+            c2 = c + Rh @ np.array([df, du, 0.0])
+            if not (vis(c) and vis(c2)): continue
+            p = V.p(np.array([c, c2]))[:, :2]
+            cel.line(p, w, dark if i < 3 else mix(dark, pale, .35), (.1, .8), .1, seed=720 + i + 9 * s_, alpha=.75)
 
 
 def env_eye(env, h):
@@ -926,6 +1026,7 @@ def draw(img, view, P, env, seed=0, lw=None, clip=None, extra=None, ret_layer=Fa
                     e = draw_eye(cel, V, geo, P, env, s, k, zi, lw)
                     if e: out['eye' + ('L' if s < 0 else 'R')] = e['c']
                 face_lines(cel, V, geo, P, env, k, lw, zi)
+                fur_strokes(cel, V, geo, P, env, k, lw, zi)
                 whiskers(cel, V, geo, P, env, k, lw, near, t)
             ln = cel.rgba()
             cf = _clipfor(clip, 'head')

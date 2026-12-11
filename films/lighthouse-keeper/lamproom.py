@@ -240,8 +240,8 @@ def _h(a, b=0, c=0):
 
 
 ALB = {M_FLOOR: '#8c6a54', M_PLASTER: '#ddd5cb', M_SILL: '#86604a', M_MULL: '#55667a', M_GLASS: '#26305e', M_RING: '#6e4e3e',
-       M_CEIL: '#76584a', M_PLINTH: '#4c5266', M_COLUMN: '#433d52', M_TANK: '#d29c42', M_TRAY: '#b98638', M_LENS: '#9ab8c8',
-       M_CROWN: '#cf9a40', M_HATCH: '#3a2c3a', M_LID: '#6e4e40', M_RAIL: '#2a2a3a',
+       M_CEIL: '#76584a', M_PLINTH: '#3e4256', M_COLUMN: '#433d52', M_TANK: '#b8873a', M_TRAY: '#a87a34', M_LENS: '#3c4866',
+       M_CROWN: '#b8873a', M_HATCH: '#3a2c3a', M_LID: '#6e4e40', M_RAIL: '#2a2a3a',
        M_DRUM: '#a3444a', M_BUCKET: '#6a7a8c', M_CRATE: '#8a6a4e', M_CAN: '#9aa06a', M_STOOL: '#6e4a3c'}
 PLANK = .135
 
@@ -374,13 +374,376 @@ def _pad(P):
     return np.array(out, f32)
 
 
+
+# ------------------------------------------------------------------ boards, each painted as itself
+# Adapted from The Last Page (lp/books.py Painter.strip): a plank is a crisp polygon of its own colour,
+# gone over with strokes along its length, with a lit arris on one edge and a dark one on the other.
+from lp.paint import _strokes, _NOA
+
+
+class _Painter:
+    def __init__(self, h=H, w=W, ss=2, base='#2e2230'):
+        self.h, self.w, self.ss = h, w, ss
+        self.img = np.zeros((h * ss, w * ss, 3), f32); self.img[:] = rgb(base) if isinstance(base, str) else base
+        self.lab = np.zeros((h * ss, w * ss), np.int32)
+        self.n = 1; self._q = []; self.seed = 1
+
+    def _fx(self, pts):
+        return np.round(np.clip(np.asarray(pts, float) * self.ss, -30000, 30000) * 16).astype(np.int32).reshape(-1, 1, 2)
+
+    def poly(self, pts, col):
+        p = self._fx(pts)
+        cv2.fillPoly(self.img, [p], tuple(float(v) for v in col), cv2.LINE_8, 4)
+        self.n += 1
+        cv2.fillPoly(self.lab, [p], int(self.n), cv2.LINE_8, 4)
+        return self.n
+
+    def q(self, P, hw, col, op=1., dry=0., lab=-1, shape='flat', bristle=.05):
+        P = np.asarray(P, f32)
+        if P.ndim == 2: P = P[None]
+        n = len(P)
+        self._q.append((P, np.broadcast_to(np.asarray(hw, f32), (n,)), np.broadcast_to(np.asarray(col, f32), (n, 3)),
+                        np.broadcast_to(np.asarray(op, f32), (n,)), np.broadcast_to(np.asarray(dry, f32), (n,)),
+                        np.broadcast_to(np.asarray(lab, np.int32), (n,)), shape, bristle))
+
+    def flush(self):
+        i = 0; Q = self._q
+        while i < len(Q):
+            j = i
+            while j < len(Q) and Q[j][6] == Q[i][6] and Q[j][0].shape[1] == Q[i][0].shape[1] and Q[j][7] == Q[i][7]: j += 1
+            P = np.concatenate([q[0] for q in Q[i:j]]) * self.ss
+            wd, col, op, dry, lab = [np.concatenate([q[k] for q in Q[i:j]]) for k in range(1, 6)]
+            sd = (np.arange(len(P)) * 7919 + self.seed * 104729).astype(np.int64) & 0x7ffffff
+            self.seed += 1
+            sh = {'flat': 0, 'round': 1, 'leaf': 2, 'taper': 3}[Q[i][6]]
+            _strokes(self.img, _NOA, P.astype(f32), (wd * self.ss).astype(f32).copy(), col.astype(f32).copy(), op.astype(f32).copy(),
+                     dry.astype(f32).copy(), sd, self.lab, lab.astype(np.int32).copy(), False, sh, P.shape[1], float(Q[i][7]))
+            i = j
+        self._q = []
+
+    def strip(self, A, B, col, n=4, val=.05, hi=0., lo=0., dry=.2, seed=0, op=.8, seg=(.4, 1.), grain=0):
+        """a board between screen polylines A and B (same direction); strokes run along it"""
+        A, B = np.asarray(A, float), np.asarray(B, float)
+        K = len(A)
+        r = np.random.default_rng(abs(int(seed)) * 31 + 7)
+        col = np.asarray(col, f32)
+        lab = self.poly(np.vstack([A, B[::-1]]), col)
+        wpx = float(np.hypot(*(A - B).T).mean())
+        if wpx < .6: return lab
+        m = max(1, int(round(n * 1.5)))
+        for qq in r.permutation(np.clip((np.arange(m) + r.uniform(-.4, 1.4, m)) / m, .03, .97)):
+            ln = r.uniform(*seg); s0 = r.uniform(0, 1 - ln)
+            tt = np.linspace(s0, s0 + ln, 5) * (K - 1)
+            k0 = np.minimum(tt.astype(int), K - 2); fr = (tt - k0)[:, None]
+            pa = A[k0] * (1 - fr) + A[k0 + 1] * fr; pb = B[k0] * (1 - fr) + B[k0 + 1] * fr
+            c = np.clip(col * (1 + r.normal(0, val)) + r.normal(0, .006) * np.array([1, 0, -1]), 0, 1)
+            self.q(pa * (1 - qq) + pb * qq, max(.35, wpx / n * r.uniform(.45, .9)), c, op * r.uniform(.6, 1), dry * r.uniform(0, 1.6), lab)
+        for _ in range(grain):                       # grain and worn streaks
+            qq = r.uniform(.1, .9); s0 = r.uniform(0, .7); ln = r.uniform(.15, .5)
+            tt = np.linspace(s0, min(1, s0 + ln), 4) * (K - 1)
+            k0 = np.minimum(tt.astype(int), K - 2); fr = (tt - k0)[:, None]
+            pa = A[k0] * (1 - fr) + A[k0 + 1] * fr; pb = B[k0] * (1 - fr) + B[k0 + 1] * fr
+            kk = r.choice([.86, .92, 1.08, 1.14])
+            self.q(pa * (1 - qq) + pb * qq, max(.3, wpx * r.uniform(.03, .08)), np.clip(col * kk, 0, 1), .4, .6, lab, 'taper')
+        for e, amt, E in ((A, hi, B), (B, lo, A)):
+            if amt == 0: continue
+            w_ = max(.4, min(2.4, wpx * .08))
+            P_ = e * .93 + E * .07
+            for s0, s1 in ((0, .52), (.48, 1.)):
+                tt = np.linspace(s0, s1, 5) * (K - 1); k0 = np.minimum(tt.astype(int), K - 2); fr = (tt - k0)[:, None]
+                self.q(P_[k0] * (1 - fr) + P_[k0 + 1] * fr, w_, np.clip(col * (1 + amt), 0, 1), .85, .2, lab)
+        return lab
+
+    def image(self):
+        self.flush()
+        return cv2.resize(self.img, (self.w, self.h), interpolation=cv2.INTER_AREA) if self.ss > 1 else self.img.copy()
+
+
+def _wstrip(Pt, cam, A, B, col, **kw):
+    """board between two world polylines; points behind the camera are dropped"""
+    pa, za = cam.project(np.asarray(A, float)); pb, zb = cam.project(np.asarray(B, float))
+    k = (za > .15) & (zb > .15)
+    if k.sum() < 2: return None
+    pa, pb = pa[k], pb[k]
+    allp = np.vstack([pa, pb])
+    if allp[:, 0].max() < -40 or allp[:, 0].min() > W + 40 or allp[:, 1].max() < -40 or allp[:, 1].min() > H + 40: return None
+    return Pt.strip(pa, pb, col, **kw)
+
+
+WOOD = ['#8c6a54', '#7b5c49', '#96735b', '#6f5444', '#86624f', '#7f6250']
+
+
+def _paint_floor(cam, rng):
+    Pt = _Painter(base='#2a1f2c')
+    g = .0016
+    for ix in range(-18, 18):
+        x0 = ix * PLANK; x1 = x0 + PLANK
+        xm = (x0 + x1) / 2
+        if abs(xm) > R_WALL + .1: continue
+        ym = math.sqrt(max(0., (R_WALL + .1) ** 2 - xm ** 2))
+        L = 1.1 + .9 * float(_h(np.array([ix]), 3)[0]); off = float(_h(np.array([ix]), 7)[0]) * 2.0
+        for j in range(-6, 7):
+            ya, yb = j * L - off, (j + 1) * L - off
+            ya, yb = max(ya, -ym), min(yb, ym)
+            if yb - ya < .02: continue
+            hv = float(_h(np.array([ix]), np.array([j]), 1)[0])
+            col = rgb(WOOD[int(hv * len(WOOD)) % len(WOOD)]) * (.86 + .28 * float(_h(np.array([ix]), np.array([j]), 5)[0]))
+            ys = np.linspace(ya + g, yb - g, 9)
+            A = np.c_[np.full(9, x0 + g), ys, np.zeros(9)]; B = np.c_[np.full(9, x1 - g), ys, np.zeros(9)]
+            sc = float(cam.scale(np.array([xm, (ya + yb) / 2, 0.])))
+            lab = _wstrip(Pt, cam, A, B, np.clip(col, 0, 1), n=4, val=.05, hi=.20, lo=-.10, dry=.3, seed=ix * 31 + j, grain=int(min(8, sc * .015)))
+            if lab is None: continue
+            for yy in (ya + .035, yb - .035):           # nails at the butt ends
+                if not (ya < yy < yb): continue
+                for e in (.25, .75):
+                    p, z = cam.project(np.array([[x0 + PLANK * e, yy, 0.]]))
+                    if z[0] < .2: continue
+                    rr = max(.4, .0020 * sc)
+                    Pt.q(np.stack([p[0] - [rr * .5, 0], p[0], p[0] + [rr * .5, 0]]), rr, np.clip(col * .45, 0, 1), .8, 0., lab, 'round')
+    Pt.flush()
+    return Pt.image()
+
+
+def _paint_walls(cam, rng):
+    """the parapet of white-washed boards, the skirting, the ledge, the mullions, the ring beam, the ceiling boards"""
+    Pt = _Painter(base='#4a4050')
+    Rw = R_WALL - .002
+    bw = .115
+    nb = int(2 * math.pi * Rw / bw)
+    for k in range(nb):
+        a0, a1 = 2 * math.pi * k / nb, 2 * math.pi * (k + 1) / nb
+        g = .0012 / Rw
+        zs = np.linspace(.085, Z_SILL - .05, 6)
+        A = np.c_[Rw * np.cos(a0 + g) * np.ones(6), Rw * np.sin(a0 + g) * np.ones(6), zs]
+        B = np.c_[Rw * np.cos(a1 - g) * np.ones(6), Rw * np.sin(a1 - g) * np.ones(6), zs]
+        hv = float(_h(np.array([k]), 0, 9)[0])
+        col = rgb('#ddd5cb') * (.90 + .14 * hv) + np.array([.01, 0, -.01], f32) * (hv - .5) * 4
+        if hv > .86: col = mix(col, rgb('#b9a898'), .5)                     # a board where the wash has worn
+        _wstrip(Pt, cam, A, B, np.clip(col, 0, 1), n=3, val=.035, hi=.08, lo=-.12, dry=.35, seed=500 + k, grain=2)
+    # skirting and the ledge (front face and top), in short runs round the room
+    ns = 48
+    for k in range(ns):
+        a = np.linspace(2 * math.pi * k / ns, 2 * math.pi * (k + 1) / ns, 6)
+        c, s_ = np.cos(a), np.sin(a)
+        hv = float(_h(np.array([k]), 0, 13)[0])
+        sk = np.clip(rgb('#5c4642') * (.9 + .2 * hv), 0, 1)
+        _wstrip(Pt, cam, np.c_[Rw * c, Rw * s_, np.full(6, .085)], np.c_[Rw * c, Rw * s_, np.zeros(6)], sk, n=2, hi=.35, lo=-.3, seed=900 + k)
+        rr = R_WALL - SILL_D
+        wd = np.clip(rgb('#86604a') * (.88 + .24 * hv), 0, 1)
+        _wstrip(Pt, cam, np.c_[rr * c, rr * s_, np.full(6, Z_SILL)], np.c_[rr * c, rr * s_, np.full(6, Z_SILL - .05)], wd * .8, n=2, hi=.5, lo=-.35, seed=950 + k)
+        _wstrip(Pt, cam, np.c_[Rw * c, Rw * s_, np.full(6, Z_SILL)], np.c_[rr * c, rr * s_, np.full(6, Z_SILL)], wd, n=3, hi=-.2, lo=.4, seed=990 + k)
+        # the ring beam under the ceiling
+        _wstrip(Pt, cam, np.c_[Rw * c, Rw * s_, np.full(6, Z_RING)], np.c_[Rw * c, Rw * s_, np.full(6, Z_GLASS1)], np.clip(rgb('#6e4e3e') * (.9 + .2 * hv), 0, 1), n=3, hi=.2, lo=-.4, seed=1100 + k)
+    # mullions and transoms
+    step = 2 * math.pi / N_BAYS
+    for i in range(N_BAYS):
+        for frac, hwm in ((0., MULL_W), (.5, MULL_W * .55)):
+            ac = bay_az(i) + step * frac; da = hwm / Rw
+            zs = np.linspace(Z_GLASS0 - .01, Z_GLASS1 + .01, 7)
+            A = np.c_[np.full(7, Rw * math.cos(ac - da)), np.full(7, Rw * math.sin(ac - da)), zs]
+            B = np.c_[np.full(7, Rw * math.cos(ac + da)), np.full(7, Rw * math.sin(ac + da)), zs]
+            _wstrip(Pt, cam, A, B, np.clip(rgb('#55667a') * (.9 + .2 * rng.random()), 0, 1), n=2, hi=.35, lo=-.35, seed=1200 + i * 2 + int(frac * 2))
+        a = np.linspace(bay_az(i), bay_az(i) + step, 7)
+        c, s_ = np.cos(a), np.sin(a)
+        _wstrip(Pt, cam, np.c_[Rw * c, Rw * s_, np.full(7, Z_TRANSOM + .03)], np.c_[Rw * c, Rw * s_, np.full(7, Z_TRANSOM - .03)], rgb('#55667a'), n=2, hi=.3, lo=-.4, seed=1300 + i)
+    # ceiling boards, radial
+    for k in range(64):
+        a0, a1 = 2 * math.pi * k / 64, 2 * math.pi * (k + 1) / 64
+        u = np.linspace(0, .97, 7)
+        rr = R_WALL * (1 - u); zz = Z_RING + (Z_APEX - Z_RING) * u
+        A = np.c_[rr * math.cos(a0 + .002), rr * math.sin(a0 + .002), zz]; B = np.c_[rr * math.cos(a1 - .002), rr * math.sin(a1 - .002), zz]
+        hv = float(_h(np.array([k]), 0, 17)[0])
+        _wstrip(Pt, cam, A, B, np.clip(rgb(WOOD[k % len(WOOD)]) * (.75 + .2 * hv), 0, 1), n=3, val=.05, hi=.25, lo=-.3, seed=1400 + k, grain=2)
+    Pt.flush()
+    return Pt.image()
+
+
+def _paint_boxes(cam, rng):
+    """the hatch lid and the crates, plank by plank"""
+    Pt = _Painter(base='#2a1f2c')
+    eye = cam.eye
+    # lid: four boards running along y, two battens across
+    hx0, hx1 = HATCH['cx'] - HATCH['hw'], HATCH['cx'] + HATCH['hw']
+    y0, y1 = HATCH['cy'] + HATCH['hh'] + .01, HATCH['cy'] + HATCH['hh'] + .55
+    nbd = 4
+    for k in range(nbd):
+        xa = hx0 + (hx1 - hx0) * k / nbd + .002; xb = hx0 + (hx1 - hx0) * (k + 1) / nbd - .002
+        ys = np.linspace(y0, y1, 7)
+        _wstrip(Pt, cam, np.c_[np.full(7, xa), ys, np.full(7, .03)], np.c_[np.full(7, xb), ys, np.full(7, .03)],
+                np.clip(rgb(WOOD[(k + 2) % len(WOOD)]) * .85, 0, 1), n=3, hi=.4, lo=-.35, seed=1600 + k, grain=4)
+    for yb in (y0 + .09, y1 - .12):
+        xs = np.linspace(hx0 + .02, hx1 - .02, 6)
+        _wstrip(Pt, cam, np.c_[xs, np.full(6, yb + .05), np.full(6, .031)], np.c_[xs, np.full(6, yb), np.full(6, .031)],
+                rgb('#5e4438'), n=2, hi=.45, lo=-.4, seed=1650 + int(yb * 100))
+    # an iron ring to lift it by
+    c = cam.project(np.array([(hx0 + hx1) / 2, (y0 + y1) / 2, .032]))[0]; sc = float(cam.scale(np.array([(hx0 + hx1) / 2, (y0 + y1) / 2, 0.])))
+    rr = .035 * sc
+    ring = np.array([[c[0] + rr * math.cos(t), c[1] + rr * .45 * math.sin(t)] for t in np.linspace(0, 6.3, 18)])
+    Pt.q(ring, max(.6, .006 * sc), rgb('#2e2a36'), .95, 0., -1, 'round')
+    # crates: horizontal boards on every face that looks at the camera
+    for kind, a, m in PROPS:
+        if kind != 'box' or m != M_CRATE: continue
+        x0, x1, y0b, y1b, z0, z1 = a
+        faces = [((x0, y0b), (x1, y0b), (0, -1)), ((x1, y0b), (x1, y1b), (1, 0)), ((x1, y1b), (x0, y1b), (0, 1)), ((x0, y1b), (x0, y0b), (-1, 0))]
+        for (pa, pb, nn) in faces:
+            mid = np.array([(pa[0] + pb[0]) / 2, (pa[1] + pb[1]) / 2])
+            if (eye[0] - mid[0]) * nn[0] + (eye[1] - mid[1]) * nn[1] <= 0: continue
+            nbz = max(2, int((z1 - z0) / .09))
+            for k in range(nbz):
+                za, zb = z0 + (z1 - z0) * k / nbz + .003, z0 + (z1 - z0) * (k + 1) / nbz - .003
+                xs = np.linspace(pa[0], pb[0], 5); ys = np.linspace(pa[1], pb[1], 5)
+                _wstrip(Pt, cam, np.c_[xs, ys, np.full(5, zb)], np.c_[xs, ys, np.full(5, za)],
+                        np.clip(rgb('#9a7a58') * (.8 + .3 * rng.random()), 0, 1), n=2, hi=.4, lo=-.35, seed=1700 + k + int(z1 * 50), grain=2)
+        # lid of the crate
+        if eye[2] > z1:
+            xs = np.linspace(x0, x1, 5)
+            for k in range(3):
+                ya_, yb_ = y0b + (y1b - y0b) * k / 3 + .003, y0b + (y1b - y0b) * (k + 1) / 3 - .003
+                _wstrip(Pt, cam, np.c_[xs, np.full(5, yb_), np.full(5, z1)], np.c_[xs, np.full(5, ya_), np.full(5, z1)],
+                        np.clip(rgb('#a8865f') * (.85 + .25 * rng.random()), 0, 1), n=2, hi=.35, lo=-.3, seed=1800 + k + int(z1 * 50))
+    Pt.flush()
+    return Pt.image()
+
+
+def _litter(img, cam, mat, rng):
+    """odds and ends on the boards: a rag, shavings, a spent match, two dark oil drips"""
+    from lp.ink import Cel, spl, over_roi
+    c = Cel(W, H)
+    def flat(pts3):
+        p, z = cam.project(np.asarray(pts3, float)); return p if (z > .2).all() else None
+    items = [(-.55, -.95, 'rag'), (-.20, -.75, 'drip'), (-.42, -.55, 'drip'), (-.75, -.35, 'match'), (-1.45, .4, 'rag2'), (1.2, .1, 'drip')]
+    for (x, y, k) in items:
+        if k in ('rag', 'rag2'):
+            ang = np.linspace(0, 6.28, 9)[:-1]
+            rr = .09 * (1 + .25 * rng.normal(0, 1, 8))
+            p = flat(np.c_[x + rr * np.cos(ang) * 1.3, y + rr * np.sin(ang), np.full(8, .003)])
+            if p is None: continue
+            P_ = spl(p, closed=True)
+            col = '#a24a3e' if k == 'rag' else '#6a7a8c'
+            c.fill(P_, col, .95)
+            c.shade(spl(p[[0, 1, 2]] * .5 + p.mean(0) * .5, closed=True), mix(rgb(col), rgb('#2a1f2c'), .45), within=P_)
+            c.line(np.vstack([P_, P_[:1]]), 1.4, '#2b1d1c', taper=(.1, .1), seed=int(x * 100), alpha=.7)
+        elif k == 'drip':
+            ang = np.linspace(0, 6.28, 9)[:-1]
+            rr = .05 * (1 + .3 * rng.normal(0, 1, 8))
+            p = flat(np.c_[x + rr * np.cos(ang) * 1.4, y + rr * np.sin(ang), np.zeros(8)])
+            if p is None: continue
+            c.fill(spl(p, closed=True), '#3a2a2c', .45)
+        elif k == 'shav':
+            for j in range(4):
+                a0 = rng.uniform(0, 6.28)
+                t = np.linspace(0, 4.5, 8)
+                pts = np.c_[x + rng.normal(0, .05) + .012 * t * np.cos(a0 + t), y + rng.normal(0, .05) + .012 * t * np.sin(a0 + t), np.full(8, .004)]
+                p = flat(pts)
+                if p is not None: c.line(p, 2.0, '#c9a77a', taper=(.2, .4), seed=j, alpha=.9)
+        elif k == 'match':
+            p = flat([[x, y, .003], [x + .045, y + .012, .003]])
+            if p is not None:
+                c.line(p, 2.2, '#d9b98a', taper=(.05, .05), seed=3)
+                c.fill(np.array([p[1] + [2.5 * math.cos(t), 2 * math.sin(t)] for t in np.linspace(0, 6.3, 10)]), '#2a1e22')
+    lay = c.rgba()
+    k = (mat == M_FLOOR).astype(f32)[..., None]
+    return img * (1 - lay[..., 3:4] * k) + lay[..., :3] * k
+
+
+def _hangings(img, cam, mat, rng):
+    """things hung on the parapet: an oilskin coat on a peg, a coil of rope, a small framed tide chart"""
+    from lp.ink import Cel, spl
+    c = Cel(W, H)
+    Rw = R_WALL - .01
+    def at(az_deg, z):
+        a = math.radians(az_deg); return np.array([Rw * math.cos(a), Rw * math.sin(a), z])
+    def wall_pts(az_deg, pts):
+        """pts in metres on the wall: (u along the wall to the right as seen from inside, v up) about a centre"""
+        a = math.radians(az_deg); cen = at(az_deg, 0)
+        t = np.array([math.sin(a), -math.cos(a), 0.])          # right, seen from the centre of the room
+        P3 = cen + np.asarray(pts)[:, :1] * t + np.asarray(pts)[:, 1:2] * np.array([0, 0, 1.])
+        p, z = cam.project(P3)
+        return p if (z > .2).all() else None
+    # a lifebuoy, red and white, on two pegs
+    for az in (152.,):
+        cen = np.array([0., .32]); R1, R2 = .105, .062
+        for k in range(8):
+            t0, t1 = k * math.pi / 4 + .02, (k + 1) * math.pi / 4 - .02
+            ts = np.linspace(t0, t1, 6)
+            seg_ = [[cen[0] + R1 * math.cos(t), cen[1] + R1 * math.sin(t)] for t in ts] + [[cen[0] + R2 * math.cos(t), cen[1] + R2 * math.sin(t)] for t in ts[::-1]]
+            p = wall_pts(az, seg_)
+            if p is not None: c.fill(p, '#c0483c' if k % 2 == 0 else '#e6dccb')
+        for Rr in (R1, R2):
+            p = wall_pts(az, [[cen[0] + Rr * math.cos(t), cen[1] + Rr * math.sin(t)] for t in np.linspace(0, 6.3, 28)])
+            if p is not None: c.line(p, 1.8, '#3a2626', taper=(.02, .02), seed=int(Rr * 1000))
+        sh = wall_pts(az, [[cen[0] + R1 * 1.05 * math.cos(t), cen[1] + R1 * 1.05 * math.sin(t)] for t in np.linspace(-1.2, 1.0, 10)])
+        if sh is not None: c.line(sh, 3.0, '#6a5060', taper=(.3, .3), seed=17, alpha=.35)
+    # coil of rope
+    for az in (142.,):
+        cen = np.array([0., .30])
+        for j in range(5):
+            rr = .085 - j * .006
+            pts = [[cen[0] + rr * math.cos(t) * .9, cen[1] + rr * math.sin(t) * 1.1 - j * .004] for t in np.linspace(0, 6.3, 20)]
+            p = wall_pts(az, pts)
+            if p is not None: c.line(p, 3.2, '#b39a6a' if j % 2 else '#9a8058', taper=(.02, .02), seed=20 + j, alpha=.95)
+        p = wall_pts(az, [[0, .40], [.01, .44]])
+        if p is not None: c.line(p, 2.4, '#4a3226', taper=(.1, .1), seed=29)
+    # framed chart
+    for az in (134.,):
+        fr = wall_pts(az, [[-.09, .22], [.09, .22], [.09, .40], [-.09, .40]])
+        if fr is not None:
+            c.fill(fr, '#5a4038')
+            inn = wall_pts(az, [[-.075, .235], [.075, .235], [.075, .385], [-.075, .385]])
+            c.fill(inn, '#d8ccb0')
+            for v in (.26, .29, .32, .35):
+                ln = wall_pts(az, [[-.06, v], [-.0, v + .01], [.06, v - .005]])
+                c.line(ln, 1.0, '#7a6a80', taper=(.1, .1), seed=int(v * 100), alpha=.6)
+            c.line(np.vstack([fr, fr[:1]]), 1.6, '#2b1d1c', taper=(.05, .05), seed=31)
+    lay = c.rgba()
+    k = (mat == M_PLASTER).astype(f32)[..., None]
+    return img * (1 - lay[..., 3:4] * k) + lay[..., :3] * k
+
+
+def _ladder(img, cam, mat):
+    """the top of the ladder down the hatch well, against its far side"""
+    from lp.ink import Cel
+    c = Cel(W, H)
+    yb = HATCH['cy'] + HATCH['hh'] - .03
+    for sx in (-.15, .15):
+        x = HATCH['cx'] + sx
+        p, z = cam.project(np.array([[x, yb, .02], [x, yb - .28, -.9]]))
+        if (z > .2).all():
+            s_ = float(cam.scale(np.array([x, yb, 0.])))
+            c.line(p, max(2., .035 * s_), '#6e5040', taper=(0, 0), seed=int(sx * 10) + 3)
+            c.line(p + [max(1., .012 * s_), 0], max(1., .008 * s_), '#9a7656', taper=(0, 0), seed=int(sx * 10) + 4, alpha=.8)
+    for k in range(5):
+        zz = -.08 - k * .2; yy = yb - .28 * (-zz / .9)
+        p, z = cam.project(np.array([[HATCH['cx'] - .15, yy, zz], [HATCH['cx'] + .15, yy, zz]]))
+        if (z > .2).all():
+            s_ = float(cam.scale(np.array([HATCH['cx'], yy, zz])))
+            c.line(p, max(1.5, .025 * s_), '#5e4436', taper=(0, 0), seed=40 + k, alpha=.95 - .12 * k)
+    lay = c.rgba()
+    k = (mat == M_HATCH).astype(f32)[..., None]
+    return img * (1 - lay[..., 3:4] * k) + lay[..., :3] * k
+
+
+def _outline(img, T, mat):
+    """ink where a near thing stands in front of a far one: every object is drawn, not rendered"""
+    Tl = np.log(np.maximum(T, .05))
+    e = np.zeros(T.shape, f32)
+    for dy, dx in ((0, 1), (1, 0), (0, -1), (-1, 0)):
+        Ts = np.roll(np.roll(Tl, dy, 0), dx, 1)
+        e = np.maximum(e, ((Ts - Tl) > .05).astype(f32))
+    obj = np.isin(mat, (M_PLINTH, M_COLUMN, M_TANK, M_TRAY, M_CROWN, M_DRUM, M_BUCKET, M_CRATE, M_CAN, M_STOOL, M_LID, M_SILL, M_HATCH))
+    e = cv2.dilate(e * obj, np.ones((2, 2), np.uint8))
+    e = cv2.GaussianBlur(e, (0, 0), .7)
+    e = np.clip(e * 1.6, 0, 1)[..., None]
+    return img * (1 - .75 * e) + rgb('#2b1d24') * .75 * e
+
+
 def layout_tag(ck):
     import hashlib
     h = hashlib.md5(repr((CAMS[ck], PROPS, R_WALL, Z_SILL, Z_TRANSOM, LENS, TANK, TRAY, FLAME, HATCH, OPEN_BAY)).encode()).hexdigest()
     return h[:6]
 
 
-def paint(key, ver="p13"):
+def paint(key, ver="p19"):
     """painted albedo plate + geometry buffers for a camera, cached"""
     ck = 's5' if key == 's7' else key
     path = cache_path(f'lamproom_{ck}_{ver}_{layout_tag(ck)}.npz')
@@ -400,8 +763,12 @@ def paint(key, ver="p13"):
     curved = np.isin(mat, (M_PLINTH, M_COLUMN, M_TANK, M_TRAY, M_CROWN, M_DRUM, M_BUCKET, M_CAN)) & (np.abs(N[..., 2]) < .5)
     sh = .50 + .50 * np.clip(fac, 0, 1) ** .7 + .35 * np.exp(-((side - .55) / .22) ** 2)
     metal = np.isin(mat, (M_TANK, M_TRAY, M_CROWN, M_BUCKET))
-    sh = sh + metal * (.55 * np.exp(-((side - .30) / .07) ** 2) - .25 * np.exp(-((side + .6) / .3) ** 2))
+    sh = sh + metal * (.25 * np.exp(-((side - .30) / .10) ** 2) - .35 * np.exp(-((side + .5) / .35) ** 2))
     g = np.where(curved[..., None], g * sh[..., None], g)
+    # flat brass (the tray, the ring, the crown tops): spun, darker than the sides, rings of the lathe
+    rr_ = np.hypot(P[..., 0], P[..., 1])
+    top = (metal | (mat == M_PLINTH)) & (N[..., 2] > .6)
+    g = np.where(top[..., None], g * (.62 + .10 * np.sin(rr_ * 160) + .06 * np.sin(rr_ * 57))[..., None], g)
     z = P[..., 2]
     band = (mat == M_DRUM) & ((np.abs(z - .12) < .025) | (np.abs(z - .50) < .025) | (z > .61))
     g = np.where(band[..., None], g * np.array([.55, .52, .62], f32), g)
@@ -413,15 +780,18 @@ def paint(key, ver="p13"):
     rng = np.random.default_rng(11)
     img = repaint(g, sizes=(16, 8, 4), seed=21, angle=ang, lab=lab, thr=(0, .012, .016), jit=(.006, .018, .02),
                   op=.9, dry=.18, aspect=4.0, curve=.25, bristle=.06)
-    cv = Canvas(H, W, layer=True)
-    _seams(cv, cam, mat, rng)
-    sm = np.isin(mat, (M_FLOOR, M_CEIL)).astype(f32)[..., None] * cv.a[..., None]
-    img = img * (1 - sm) + cv.img * sm
+    # boards: floor, walls and ledge and frames and ceiling, the lid and the crates, each its own plank
+    fl = _paint_floor(cam, rng) * ao[..., None]
+    img = np.where((mat == M_FLOOR)[..., None], fl, img)
+    wl = _paint_walls(cam, rng) * ao[..., None]
+    img = np.where(np.isin(mat, (M_PLASTER, M_SILL, M_MULL, M_RING, M_CEIL))[..., None], wl, img)
+    bx = _paint_boxes(cam, rng) * ao[..., None]
+    img = np.where(np.isin(mat, (M_LID, M_CRATE))[..., None], bx, img)
+    img = _litter(img, cam, mat, rng)
+    img = _hangings(img, cam, mat, rng)
+    img = _ladder(img, cam, mat)
     # whitewash is calm: soften the brush in it, then a few damp stains and salt bloom near the floor
     pl = (mat == M_PLASTER)
-    soft = cv2.GaussianBlur(img, (0, 0), 3.0)
-    k = pl[..., None].astype(f32) * .6
-    img = img * (1 - k) + soft * k
     st = fbm(H, W, (140, 50, 18), (1, .6, .3), 61, aspect=.5)
     zz = P[..., 2]
     damp = np.clip((st - .9) * 1.2, 0, 1) * np.clip(1 - zz / .3, 0, 1) * pl
@@ -431,8 +801,13 @@ def paint(key, ver="p13"):
         img = np.nan_to_num(img); okm = (~bad).astype(f32)
         fill = cv2.GaussianBlur(img * okm[..., None], (0, 0), 8) / (cv2.GaussianBlur(okm, (0, 0), 8)[..., None] + 1e-4)
         img[bad] = fill[bad]
-    img = mottle(img, .018, 4, .004)
-    out = dict(alb=img.astype(np.float16), mat=mat.astype(np.int8), P=P.astype(np.float16), N=N.astype(np.float16), ao=ao.astype(np.float16))
+    img = mottle(img, .012, 4, .003)
+    img = _outline(img, T, mat)
+    # metal: a cool rim where it turns away (the windows all round), a crisp warm streak where it faces the flame
+    spec_c = metal * np.clip(1 - np.clip(fac, 0, 1), 0, 1) ** 1.3 * curved * (side < .1)
+    spec_w = metal * np.exp(-((side - .22) / .05) ** 2) * curved * .9
+    spec = np.stack([spec_c, spec_w], -1).astype(np.float16)
+    out = dict(alb=img.astype(np.float16), mat=mat.astype(np.int8), P=P.astype(np.float16), N=N.astype(np.float16), ao=ao.astype(np.float16), spec=spec)
     np.savez(path, **out)
     return out
 
@@ -620,8 +995,10 @@ class Room:
         self.alb = p['alb'].astype(f32); self.mat = p['mat']
         P = p['P'].astype(f32); N = p['N'].astype(f32)
         self.P, self.N = p['P'], p['N']
+        self.spec = p['spec'].astype(f32)
+        self._k = (1.0, 1.0)
         ck = 's5' if key == 's7' else key
-        path = cache_path(f'lamproom_light_{ck}_l14_{layout_tag(ck)}.npz')
+        path = cache_path(f'lamproom_light_{ck}_l15_{layout_tag(ck)}.npz')
         if os.path.exists(path):
             z = np.load(path); L = {k: z[k] for k in z.files}
         else:
@@ -636,11 +1013,11 @@ class Room:
             wv = P - ow; wd = np.sqrt((wv * wv).sum(-1)) + 1e-6
             win = np.clip(-(wv * N).sum(-1) / wd * .7 + .3, 0, 1) / (1 + (wd / 1.3) ** 2)
             L = dict(E=Es.astype(np.float16), phi=phi.astype(np.float16), el=el.astype(np.float16), amb=amb.astype(np.float16),
-                     moon=window_light(P, N, mat, (-.55, -.62, -.56)).astype(np.float16),
+                     moon=window_light(P, N, mat, (.45, .62, -.42)).astype(np.float16),
                      flash=window_light(P, N, mat, self.flash_dir()).astype(np.float16), win=win.astype(np.float16))
             np.savez(path, **L)
         self.E = L['E'].astype(f32); self.phi = L['phi'].astype(f32); self.el = L['el'].astype(f32)
-        self.amb = L['amb'].astype(f32); self.moon = cv2.GaussianBlur(L['moon'].astype(f32), (0, 0), 1.5)
+        self.amb = L['amb'].astype(f32); self.moon = cv2.GaussianBlur(L['moon'].astype(f32), (0, 0), .9)
         self.flash = cv2.GaussianBlur(L['flash'].astype(f32), (0, 0), 2.0); self.win = L['win'].astype(f32)
         self.glass = (self.mat == M_GLASS).astype(f32)
         self.glass = cv2.GaussianBlur(self.glass, (0, 0), .6)[..., None]
@@ -681,6 +1058,7 @@ class Room:
         """light buffer (rgb multiplier over the albedo)"""
         C = lambda c: rgb(c) if isinstance(c, str) else np.asarray(c, f32)
         Lt = self.amb[..., None] * (C(amb_col) * 1.6 * amb)
+        self._k = (amb * float(C(amb_col).mean()) / .2 + .5 * win + .8 * flash + .6 * moon, lamp)
         if moon > 0: Lt = Lt + self.moon[..., None] * C(moon_col) * moon
         if win > 0: Lt = Lt + self.win[..., None] * C(win_col) * win
         if flash > 0: Lt = Lt + (self.flash * .8 + self.win * .6 + .12)[..., None] * C(flash_col) * flash
@@ -696,6 +1074,8 @@ class Room:
     def render(self, Lt, outside=None, outside_amt=1.0, hole_open=0.0, wet=0.0, sheen=None, f=0):
         """wet: rain beads on the glass (storm); sheen: rgb the panes reflect from the room"""
         img = self.alb * Lt
+        ka, kl = self._k
+        img = img + self.spec[..., :1] * rgb('#7d8cc4') * (.55 * ka) + self.spec[..., 1:] * LAMP_COL * (.9 * kl)
         img = 1 - (1 - np.clip(img, 0, 1.5)) * (1 - rgb('#1c1a30') * .5)       # shadows end in violet
         o = self.sky if outside is None else outside
         sh = rgb('#3a3c5a') * .10 if sheen is None else np.asarray(sheen, f32)
@@ -741,6 +1121,8 @@ class Lamp:
         S = (slice(y0, y1), slice(x0, x1))
         Pl = P[S]; Nl = N[S]
         self.mask = cv2.GaussianBlur(m[S].astype(f32), (0, 0), .7)
+        mm = m[S].astype(np.uint8)
+        self.rim = cv2.GaussianBlur((mm - cv2.erode(mm, np.ones((3, 3), np.uint8))).astype(f32), (0, 0), .6)
         self.phi = np.arctan2(Pl[..., 1], Pl[..., 0]); self.z = Pl[..., 2]
         V = room.cam.eye.astype(f32) - Pl; V /= np.linalg.norm(V, axis=-1, keepdims=True) + 1e-6
         self.facing = np.clip((V * Nl).sum(-1), 0, 1)
@@ -803,14 +1185,23 @@ class Lamp:
         inner = inner + LAMP_COL * (lit * (.10 + .55 * np.exp(-(v / .14) ** 2) * fac ** 2))[..., None]
         amb_l = np.clip(lum(t) * 2.2, .2, 1.3)[..., None]
         base = t * .12 + inner * .9 * (.5 + .5 * amb_l)
-        # prism rings above and below the belt
+        # prism rings above and below the belt: each a glass ring with a lit upper lip, a clear body that
+        # shows the room bent behind it, and a dark lower edge where its thickness is in shadow
         belt = np.abs(v) < .10
+        ridx = np.floor((np.abs(v) - .10) / .034)
         ring = np.where(belt, 0, ((np.abs(v) - .10) / .034) % 1.0)
-        edge = np.exp(-((ring - .08) / .07) ** 2) + .5 * np.exp(-((ring - .92) / .05) ** 2)
-        glint = np.exp(-(((phi - self.azc + 1.0 + rot * 2.0 + np.floor((np.abs(v) - .10) / .034) * .9) % (2 * math.pi) - math.pi) / .16) ** 2)
+        yy = np.where(v < 0, ring, 1 - ring)                 # 0 at the top of each ring, 1 at its bottom
+        glint = np.exp(-(((phi - self.azc + 1.0 + rot * 2.0 + ridx * .9) % (2 * math.pi) - math.pi) / .16) ** 2)
         cool = rgb('#8f9cc4') * (.10 + .10 * min(1., lit)) * (1 - fac * .5)[..., None] + t * .12
         warm = LAMP_COL * lit
-        rings = (edge * (1 - belt))[..., None] * (cool + warm[None, None] * (.22 + .9 * glint[..., None]) * (.25 + .8 * fac[..., None]))
+        lip = np.exp(-((yy - .07) / .05) ** 2)
+        under = np.exp(-((yy - .93) / .05) ** 2)
+        bodyg = (1 - yy) * .5 + .5
+        fres = (1 - fac) ** 2
+        rings_ = (lip[..., None] * (cool * 1.6 + rgb('#9fb0d8') * .10 * fres[..., None] + warm[None, None] * (.30 + 1.1 * glint[..., None]) * (.3 + .8 * fac[..., None]))
+                  + (bodyg * .5)[..., None] * (t * .30 + warm[None, None] * .12 * fac[..., None]))
+        rings = np.where(belt[..., None], 0, rings_)
+        base = np.where(belt[..., None], base, base * (1 - .75 * under[..., None]) + rgb('#141020') * (.75 * under)[..., None])
         # the bull's-eyes in the belt
         rho = np.hypot(u, v)
         be = belt & (np.abs(u) < step / 2 * LENS[0] * .96)
@@ -838,6 +1229,7 @@ class Lamp:
         else:
             edge = indoor & ((np.abs(np.abs(dd) - DOOR_HW) < .010 / LENS[0]) | (np.abs(z - DOOR_Z[1]) < .006))
             out = np.where(edge[..., None], bcol, out)
+        out = out * (1 - .7 * self.rim[..., None]) + rgb('#20181f') * (.7 * self.rim)[..., None]
         m = self.mask[..., None]
         t[:] = t * (1 - m) + out * m
         if door > 0:
@@ -999,7 +1391,7 @@ if __name__ == '__main__':
     import sys
     from lp import comp
     cols = {0: '#000000', M_FLOOR: '#6a4b3c', M_PLASTER: '#d8d0c4', M_SILL: '#7a5a44', M_MULL: '#3a3040', M_GLASS: '#26305e', M_RING: '#5a4038',
-            M_CEIL: '#4a3a3a', M_PLINTH: '#5a5a6a', M_COLUMN: '#4a3226', M_TANK: '#c8963c', M_TRAY: '#8a6130', M_LENS: '#9ab8c8', M_CROWN: '#c8963c', M_HATCH: '#1c1a30', M_LID: '#6a4b3c', M_RAIL: '#222222'}
+            M_CEIL: '#4a3a3a', M_PLINTH: '#5a5a6a', M_COLUMN: '#4a3226', M_TANK: '#c8963c', M_TRAY: '#8a6130', M_LENS: '#3c4866', M_CROWN: '#c8963c', M_HATCH: '#1c1a30', M_LID: '#6a4b3c', M_RAIL: '#222222'}
     out = os.path.join(os.path.dirname(__file__), 'qa', 'geo')
     os.makedirs(out, exist_ok=True)
     for key in sys.argv[1:] or ['s2', 's5', 's3']:

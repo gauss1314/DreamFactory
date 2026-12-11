@@ -17,7 +17,7 @@ PUSH = 1.2
 TOWER_AT = (-150., 380., 4.)
 ROCKS = ((16., 48., 9., 5.5, 51), (25., 55., 6., 3.4, 53), (9., 60., 4., 2.0, 55), (31., 66., 5., 2.4, 57))
 SURF_T = ((0, -.6), (0, 2.1), (0, 4.9), (1, .7), (1, 3.4), (3, 1.6), (3, 4.2), (2, 2.8))
-PAL = dict(deep='#17222b', body='#1c2a33', face='#2f4452', sky_lo='#55606d', foam='#d8e2e6', foam_sh='#7f8c99', thr=(.24, .35, .47))
+PAL = dict(deep='#16222a', body='#1e2d36', face='#2f4452', sky_lo='#4d5c68', foam='#d8e2e6', foam_sh='#7f8c99', thr=(.24, .35, .47))
 
 
 def cam_at(f, n):
@@ -39,7 +39,7 @@ class Shot:
         hz = self.hz
         sk = ST.cached(f'lk_s6_sky_{VER}.npy', lambda: np.dstack(ST.sky_plate(H + 60, W + 200, hz + 30, seed=61)))
         self.sky = sk[..., :3].copy()
-        self.sea = SEA.Sea(seed=11, wind=(1., -.35), heading=math.atan2(-.35, 1.), lmax=70., lmin=2.2, steep=.14, n=9, env_amt=.5)
+        self.sea = SEA.Sea(seed=11, wind=(1., -.35), heading=-1.25, lmax=70., lmin=2.2, steep=.17, n=9, env_amt=.8, spread=.7, smallk=.3)
         self.sea.textures()
         import lighthouse as lh
         self.tdepth = float(c0.cam(np.array(TOWER_AT))[2])
@@ -117,7 +117,7 @@ class Shot:
         A0 = self.sea.A.copy(); self.sea.A = A0 * g
         rg = [self.bow_wave(t)]
         G = self.sea.render(cam, t, ridges=rg, h=H // 2, w=W // 2)
-        sc, Ms, info = self.sea.paint(G, cam, t, PAL, light=(-.5, .4, .75), fog_col='#58606f', fog_k=(.012, .9))
+        sc, Ms, info = self.sea.paint(G, cam, t, PAL, light=(-.5, .4, .75), fog_col='#4f5866', fog_k=(.0065, .9), caps=(45., .7), streak=1.5)
         self.sea.A = A0
         zfull = cv2.resize(G['z'], (W, H), interpolation=cv2.INTER_NEAREST)
         img = img * (1 - Ms[..., None]) + sc * Ms[..., None]
@@ -171,7 +171,7 @@ class Shot:
                     x, y, wd, ht, _ = ROCKS[ri]
                     p, _ = cam.project(np.array([x - wd * .2, y - wd * .3, .3]))
                     sz = float(cam.scale(np.array([x, y, 0.]))) * ht * 1.5
-                    SEA.burst(cvs, p[0], p[1], sz, a, seed=90 + j, wind=(.8, 0), life=1.4, n=30, mist=mist2)
+                    SEA.burst(cvs, p[0], p[1], sz, a, seed=90 + j, wind=(.8, 0), life=1.4, n=18, mist=mist2, skew=1.0, tear=1.4)
         img = img + (rgb('#9aa5b1') - img) * (mist2 * .6)[..., None]
         img = ST.over(img, cvs.layer())
         # rain

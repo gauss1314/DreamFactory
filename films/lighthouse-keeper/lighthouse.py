@@ -34,7 +34,7 @@ USAGE (other lanes: s4, s8 read this)
 """
 import numpy as np, cv2, math
 from lp import W, H
-from lp.paint import f32, rgb, mix, smooth, fbm, jit_color, repaint, mottle, Canvas, arcs
+from lp.paint import f32, rgb, mix, smooth, fbm, jit_color, repaint, mottle, Canvas, arcs, scatter_mask
 from lp.ink import Cel, spl, ribbon
 from lp import plants
 
@@ -163,6 +163,7 @@ class _P:
         self.lab = np.zeros((self.h, self.w), np.int32); self.k = 0
         self.glass = np.zeros((self.h, self.w), f32)
         self.ink = np.zeros((self.h, self.w), f32)
+        self.domem = np.zeros((self.h, self.w), f32)
         e = cam.eye - self.A
         self.phc = math.atan2(e[1], e[0])                 # world azimuth of the camera seen from the axis
         self.dh = math.hypot(e[0], e[1])
@@ -262,13 +263,19 @@ class _P:
                      (b - ga, wv(z + h - g)), (m2, wv(z + h - g)), (m1, wv(z + h - g)), (a + ga, wv(z + h - g)), (a + ga, wv(z + h * .5))]
                 P = np.array([self.T(t, zz, R(zz)) for t, zz in q])
                 mth = (a + b) / 2
-                v = self.shade(self.ncyl(mth)) + vadd(mth, z + h / 2) + rowv + r.normal(0, jit)
-                if r.random() < .05: v += r.choice([-.06, .06])
+                sh0 = self.shade(self.ncyl(mth), amb=.16, k=.80)
+                v = sh0 + vadd(mth, z + h / 2) + rowv + r.normal(0, jit * 1.5)
+                if r.random() < .08: v += r.choice([-.09, .08])
                 c = self.col(pal, v, .008)
                 u = r.random()
-                if u < .08: c = c * np.array([1.03, .99, .975], f32)
-                elif u < .16: c = c * np.array([.975, 1.0, 1.02], f32)
-                self.fill(spl(P, closed=True, corners=(0, 3, 5, 8), n=3), c)
+                if u < .10: c = c * np.array([1.04, .99, .965], f32)          # a stone from another quarry
+                elif u < .20: c = c * np.array([.965, 1.0, 1.03], f32)
+                lit = float(np.clip((sh0 - .3) / .5, -1, 1))
+                c = c * (np.array([1.035, 1.0, .955], f32) if lit > 0 else np.array([1.0, .975, 1.04], f32)) ** abs(lit)   # warm in the light, violet in the shade
+                self.fill(spl(P, closed=True, corners=(0, 3, 5, 8), n=3), np.clip(c, 0, 1))
+                if self.pxm > 9 and r.random() < .55:          # the lower joint in shadow: the stone stands proud of its mortar
+                    e = np.array([self.T(a + ga, z + g * 1.5, R(z)), self.T(m1, z + g * 1.3, R(z)), self.T(b - ga, z + g * 1.6, R(z))])
+                    self.line(e, max(.5, self.pxm * .03), self.col(pal, max(0, v - .3), .02), r.uniform(.35, .7))
                 lv = self.shade(self.ncyl(mth)) - .26
                 if edge and lv > .12 and r.random() < .7:     # worn lit arris on the upper edge
                     e = np.array([self.T(a + ga * 2, z + h - g * 2, R(z + h)), self.T(m1, z + h - g * 1.5, R(z + h)), self.T(m2, z + h - g * 1.8, R(z + h))])
@@ -341,6 +348,8 @@ def paint_tower(cam, palette='night', lamp=1.0, at=(0, 0, 0), light=None, seed=7
         g = mottle(g, .012, seed + 5, .003, scales=(40, 14, 5))
         keep = np.clip(1 - cv2.GaussianBlur(np.maximum(p.glass, p.ink), (0, 0), 1.0) * 1.5, 0, 1)[..., None]
         col = np.where((a > .02)[..., None], g * keep + col * (1 - keep), col)
+    if p.pxm > 30:
+        col = _close_finish(p, col, a)
     rgba = np.dstack([col * a[..., None], a])
     x0, y0 = p.x0, p.y0
     X0, Y0, X1, Y1 = max(0, x0), max(0, y0), min(cam.w, x0 + p.w), min(cam.h, y0 + p.h)
@@ -369,12 +378,12 @@ def _tower(p, lamp, rail):
 
     # plinth: big rough blocks
     Rp = lambda z: 3.25 - .08 * z
-    p.shell(Rp, -.6, Z_PLINTH + .02, st, -.14)
-    p.courses(Rp, -.6, Z_PLINTH, st, hrow=(.42, .55), wr=(1.6, 2.8), vadd=lambda t, z: -.10, gap=.035, jit=.05)
+    p.shell(Rp, -.6, Z_PLINTH + .02, st, -.24)
+    p.courses(Rp, -.6, Z_PLINTH, st, hrow=(.42, .55), wr=(1.6, 2.8), vadd=lambda t, z: -.22, gap=.035, jit=.05)
     # plinth top lip
     lim = p.vis(3.2)
     top = np.vstack([p.ring(Z_PLINTH + .06, 3.22), p.ring(Z_PLINTH - .08, 3.2)[::-1]])
-    p.fill(top, p.col(st, p.shade(np.array([0, 0, 1.])) + .1, .01))
+    p.fill(top, p.col(st, p.shade(np.array([0, 0, 1.])) - .05, .01))
     # shaft
     def band_of(z):
         return any(a - .02 <= z <= b + .02 for a, b in BANDS)
@@ -385,6 +394,7 @@ def _tower(p, lamp, rail):
     for k, (z0, z1) in enumerate(zip(zs[:-1], zs[1:])):
         isred = k % 2 == 1
         p.courses(R_shaft, z0, z1, red if isred else st, hrow=(.44, .6), wr=(1.5, 2.7), vadd=grime, gap=.016 if not isred else .02, jit=.03)
+    _weather(p, win)
     # rust streaks running down from the gallery, salt bloom near the base
     for _ in range(int(26 * min(1, px / 12) + 8)):
         th = r.uniform(-p.vis(2.2) * .95, p.vis(2.2) * .95); L = r.uniform(.8, 4.5); z1 = Z_SHAFT - r.uniform(0, .3)
@@ -458,6 +468,35 @@ def _tower(p, lamp, rail):
         _railing(p, back=False)
 
 
+def _close_finish(p, col, a):
+    """seen close: the glass gets layered reflections (dry diagonal sweeps of sky, a few bright glints), and the
+    copper gets verdigris strokes running down the gores, pale where rain has washed it, dark in the seams"""
+    r = np.random.default_rng(57); pal = p.pal
+    h, w = col.shape[:2]
+    cv = Canvas(img=col, h=h, w=w)
+    g = (p.glass > .6).astype(f32) * (p.ink < .05)
+    n = int(g.sum() / 500)
+    if n > 5:
+        x, y = scatter_mask(g, n, r)
+        sky = rgb(pal['sky']); hi = mix(sky, rgb('#ffffff'), .45)
+        c = np.where((r.random((n, 1)) < .25), hi, mix(sky, rgb(pal['glass']), r.uniform(0, .5, (n, 1)).astype(f32)))
+        an = np.full(n, -1.05) + r.normal(0, .08, n)
+        L = p.pxm * r.uniform(.15, .55, n)
+        cv.strokes(arcs(x, y, an, L * 1.6, r.normal(0, .1, n)), p.pxm * r.uniform(.02, .06, n), np.clip(c, 0, 1), op=r.uniform(.12, .38, n), dry=r.uniform(.3, 1.0, n), seed=5, shape='flat', bristle=.06)
+    d = (p.domem > .6).astype(f32) * (p.ink < .05)
+    n = int(d.sum() / 160)
+    if n > 5 and hasattr(p, 'dome_top'):
+        x, y = scatter_mask(d, n, r)
+        tx, ty = p.dome_top[0] - p.x0, p.dome_top[1] - p.y0
+        an = np.arctan2(y - ty, x - tx) + r.normal(0, .05, n)
+        base = col[np.clip(y.astype(int), 0, h - 1), np.clip(x.astype(int), 0, w - 1)]
+        k = r.random((n, 1))
+        verd = np.where(k < .3, mix(rgb(pal['copper'][5]), rgb('#d8ecd8'), .2), np.where(k < .45, rgb(pal['copper'][1]), base * (1 + r.normal(0, .05, (n, 1)))))
+        cv.strokes(arcs(x, y, an, p.pxm * r.uniform(.08, .35, n), r.normal(0, .1, n)), p.pxm * r.uniform(.01, .03, n), np.clip(mix(base, verd, .55), 0, 1),
+                   op=r.uniform(.25, .6, n), dry=r.uniform(.2, .9, n), seed=9, shape='flat', bristle=.07)
+    return cv.img
+
+
 def _top(p, lamp):
     """lantern wall, glass lantern with its lens, dome"""
     r = p.r; pal = p.pal; c = p.c
@@ -492,6 +531,35 @@ def _top(p, lamp):
     _lantern(p, lamp)
     # dome
     _dome(p)
+
+
+def _weather(p, win):
+    """moss in the damp places (the foot, the lips of the bands, under the windows), and water stains below the sills"""
+    r = np.random.default_rng(91); pal = p.pal
+    moss = [mix(rgb(pal['grime']), rgb(pal['stone'][1]), .4), rgb(pal['grime']), mix(rgb(pal['grime']), rgb('#6a8a5a'), .25)]
+    sites = [(Z_PLINTH + .1, .9, 70), (BANDS[0][0] - .05, .25, 30), (BANDS[1][0] - .05, .25, 30)]
+    for th0, z0 in win: sites.append(('w', th0, z0))
+    for s_ in sites:
+        if s_[0] == 'w':
+            _, th0, z0 = s_
+            n = 26; th = th0 + r.normal(0, .07, n); zz = z0 - np.abs(r.normal(0, .7, n))
+        else:
+            z0, spread, n = s_
+            lim = p.vis(R_shaft(z0)) * .97
+            th = r.uniform(-lim, lim, n); zz = z0 + np.abs(r.normal(0, spread, n))
+        for t, z in zip(th, zz):
+            if abs(t) > p.vis(R_shaft(z)) * .97: continue
+            x, y = p.T(t, z, R_shaft(z) + .01)
+            sz = max(.8, p.pxm * r.uniform(.08, .22))
+            P = arcs(np.array([x]), np.array([y]), np.array([r.uniform(0, 3.1)]), sz * 1.6, .6, K=3)[0]
+            c = moss[r.integers(3)] * (1 + r.normal(0, .06))
+            p.c.fill(np.vstack([P + [0, -sz * .35], P[::-1] + [0, sz * .35]]), np.clip(c, 0, 1), r.uniform(.35, .75))
+    # water stains: long pale-dark streaks from the windows and the gallery drip
+    for th0, z0 in win:
+        for _ in range(4):
+            t = th0 + r.normal(0, .05); L = r.uniform(1.2, 3.2)
+            q = np.array([p.T(t + r.normal(0, .003) * k, z0 - .15 - L * k / 4, R_shaft(z0 - L * k / 4) + .01) for k in range(5)])
+            p.line(q, max(.6, p.pxm * r.uniform(.04, .09)), rgb(pal['grime']), r.uniform(.15, .3), (.05, .8))
 
 
 def _opening(p, th, z0, w, h, lamp=0., door=False):
@@ -681,6 +749,8 @@ def _dome(p):
         return p.ncyl(th) * nh + np.array([0, 0, nz])
     sil = np.vstack([np.array([p.T(-p.vis(R_dome(z)), z, R_dome(z)) for z in zs]), np.array([p.T(p.vis(R_dome(z)), z, R_dome(z)) for z in zs[::-1]])])
     p.fill(sil, p.col(cu, .15, .01))
+    cv2.fillPoly(p.domem, [np.round((sil - (p.x0, p.y0)) * 8).astype(np.int32)], 1.0, cv2.LINE_AA, 3)
+    p.dome_top = p.S(p.A + (0, 0, Z_TOP))
     ng = 16
     gore = r.normal(0, .012, ng)
     for i in range(ng):

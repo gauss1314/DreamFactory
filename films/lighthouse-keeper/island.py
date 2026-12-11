@@ -59,6 +59,10 @@ def layout(at, r):
                                  (11.4, -1.0, 3.4, 4.0, bz - 1.2), (-9.6, -1.6, 3.4, 4.2, bz - 2.0), (-12.2, -4.8, 3.0, 2.4, bz - 3.4), (7.8, -10.0, 3.0, 2.0, bz - 4.0),
                                  (-4.2, -10.2, 3.4, 1.8, bz - 4.3), (1.4, -10.8, 2.6, 1.6, bz - 4.6), (13.8, -6.2, 2.4, 2.2, bz - 3.6), (14.8, 2.6, 3.0, 3.0, bz - 2.6)):
         P(bx + dx, by + dy, rx, ry, -.08, z1 + r.uniform(0, 1.2), k=9, tilt=(r.normal(0, .05), r.normal(.04, .03)))
+    # crags breaking the plateau's skyline (clear of the tower and the cottage)
+    for (dx, dy, rx, ry, up) in ((-6.4, -3.0, 2.0, 1.6, 1.1), (-4.0, -5.6, 1.6, 1.2, .6), (8.6, -2.0, 1.8, 2.2, .9), (9.8, 2.6, 1.6, 1.8, 1.4),
+                                 (-7.2, 1.8, 1.4, 1.6, .7), (3.0, -6.6, 1.4, 1.0, .4), (1.6, 4.8, 1.8, 1.4, 1.2), (-2.4, 4.6, 1.3, 1.1, .8)):
+        P(bx + dx, by + dy, rx, ry, bz - 2.5, bz + up * r.uniform(.8, 1.2), k=9, inset=.35, tilt=(r.normal(0, .06), r.normal(0, .06)))
     # the low spit to the left, a lone stack to the right, scattered waterline rocks
     for (dx, dy, rx, ry, z1) in ((-16.5, -3.4, 3.6, 2.2, 1.6), (-21.0, -1.8, 3.0, 1.8, 1.0), (-25.0, -3.0, 2.2, 1.4, .55), (-29.5, -1.0, 1.6, 1.0, .35),
                                  (19.5, -3.0, 2.0, 2.0, 3.4), (22.4, -4.8, 1.3, 1.1, 1.1), (-14.0, -9.0, 1.8, 1.1, .7), (10.8, -12.0, 1.6, .9, .6), (-8.0, -12.6, 1.4, .8, .45),
@@ -240,10 +244,135 @@ def vegetate(L, top, cam, palette, seed=5, keep=None, density=1.0, thrift=.25):
     return np.dstack([cv.img * a[..., None], a])
 
 
-def paint_island(cam, palette='night', at=(0, 0, 5), light=None, seed=3, gouache=True, veg=True):
+def _rough(P, r, amp=1.1, step=9.):
+    """hand-cut edge: subdivide a polygon and knock the points about, corners stay sharp"""
+    P = np.asarray(P, float); out = []
+    for a, b in zip(P, np.roll(P, -1, 0)):
+        L = np.hypot(*(b - a)); n = max(1, int(L / step))
+        q = a + (b - a) * (np.arange(n) / n)[:, None]
+        if n > 1: q[1:] += r.normal(0, amp, (n - 1, 2)) * np.array([1., .6])
+        out.append(q)
+    return np.vstack(out)
+
+
+def slabs(L, palette='night', seed=1, size=1.0, dens=1.0, side=-1, chips=1.0, keep=.0, upper=.5, rim=.0):
+    """Go over a rock layer (premult RGBA, e.g. from paint_rocks) as stacked split slabs, the way The Last Page paints
+    its cliff: every slab a lit plane toward the light, a shadow plane, a worn top, a dark seam down the split and chipped
+    arrises; big slabs first, chips last (gathered on the lit side), then gouache strokes that follow the planes.
+    The value of each slab comes from the layer under it, so the big 3-D planes still read.
+    size: slab size scale (1 = ~20-50 px wide); side: -1 light from the left, +1 from the right; keep: how much of the
+    original to keep under the strokes."""
+    pal = PAL[palette] if isinstance(palette, str) else palette
+    rk = pal['rock']
+    r = np.random.default_rng(seed)
+    A = L[..., 3]
+    x0, y0, x1, y1 = _bbox(A)
+    if x1 <= x0: return L
+    h, w = y1 - y0, x1 - x0
+    a = A[y0:y1, x0:x1]
+    base = L[y0:y1, x0:x1, :3] / np.maximum(a[..., None], 1e-4)
+    # value map: luminance placed on the palette's own luminance scale
+    pl = np.array([float(rgb(c) @ np.array([.299, .587, .114], f32)) for c in rk])
+    V = np.interp(base @ np.array([.299, .587, .114], f32), pl, np.linspace(0, 1, len(rk))).astype(f32)
+    V = cv2.GaussianBlur(V, (0, 0), 3 * size)
+    c = Cel(w, h, x0, y0, ss=2)
+    lab = np.zeros((h, w), np.int32); ang = np.full((h, w), np.pi / 2, f32); k = [0]
+    def col(v, j=.02):
+        cc = plants.pick(rk, np.array([np.clip(v + r.normal(0, j), .02, 1)]))
+        return jit_color(cc, r, .004, .012, .012)[0]
+    def put(Q, v, an=np.pi / 2, amp=1.0):
+        Q = _rough(Q, r, amp * size ** .5, 9 * size); k[0] += 1
+        c.fill(Q, col(v))
+        q = np.round((Q - (x0, y0)) * 8).astype(np.int32)
+        cv2.fillPoly(lab, [q], k[0], cv2.LINE_8, 3); cv2.fillPoly(ang, [q], float(an), cv2.LINE_8, 3)
+    def vat(x, y):
+        return float(V[int(np.clip(y - y0, 0, h - 1)), int(np.clip(x - x0, 0, w - 1))])
+    def slab(x, y, sw, sh, dv=0., amp=1.0, top=True):
+        f = vat(x, y + sh * .4) + dv; con = .35 + 1.3 * min(.5, f)
+        lean = r.normal(0, .05) * sh
+        sp = r.uniform(.24, .52)
+        if side > 0: sp = 1 - sp
+        a_ = np.array([x - sw / 2, y + min(16 * size, r.uniform(0, .10) * sh)]); b = np.array([x - sw / 2 + sw * sp, y - min(7 * size, r.uniform(.01, .05) * sh)])
+        d = np.array([x + sw / 2, y + min(26 * size, r.uniform(.04, .20) * sh)])
+        e = d + [lean + r.normal(0, .06) * sw, sh]; g = b + [lean + r.normal(0, .12) * sw, sh * r.uniform(.96, 1.08)]; q = a_ + [lean - r.uniform(0, .12) * sw, sh]
+        tp = min(7. * size, sw * .09)
+        lit, dark = ([a_, b, g, q], [b, d, e, g]) if side < 0 else ([b, d, e, g], [a_, b, g, q])
+        put(dark, f - .055 * con + r.normal(0, .014), np.pi / 2 + .05, amp)
+        put(lit, f + .20 * con + r.normal(0, .03) * con, np.pi / 2 - .08, amp)
+        if top and sw > 13 * size:
+            m = b + [r.uniform(.1, .3) * sw * -side, tp * 1.1]
+            put([a_, b, d, m], f + (.34 if sw < 60 * size else .20) * con, .1, amp * .6)
+        for _ in range(max(3, int(sh / (26 * size)))):
+            t0 = r.uniform(0, .85); t1 = min(1., t0 + r.uniform(.05, .22))
+            Lq = np.array([b + (g - b) * t for t in np.linspace(t0, t1, 4)]) + r.normal(0, .5, (4, 2))
+            if r.random() < .5: c.line(Lq + [side * .8, 0], r.uniform(.8, 1.6) * size ** .5, col(f + .36 * con), (.2, .5), .5, seed=k[0] + _, alpha=r.uniform(.35, .85))
+        for _ in range(r.integers(1, 3)):
+            t0 = r.uniform(0, .6); t1 = min(1., t0 + r.uniform(.2, .5)); off = r.uniform(.2, .8)
+            Lq = np.array([(b + (g - b) * t) * (1 - off) + (d + (e - d) * t) * off for t in np.linspace(t0, t1, 6)]) + np.cumsum(r.normal(0, .7 * size ** .5, (6, 2)), 0)
+            c.line(Lq, r.uniform(.9, 2.2) * size ** .5, col(max(.03, f - .20 * con)), (.15, .7), .5, seed=k[0] + 40 + _, alpha=r.uniform(.4, .85))
+        sd_ = (d, e) if side < 0 else (a_, q)
+        c.line(np.array([sd_[0], sd_[0] + (sd_[1] - sd_[0]) * .5, sd_[1]]) + [-side * 1.0, 0], r.uniform(1.4, 2.6) * size ** .5, col(max(.03, f - .20)), (.05, .6), .4, seed=k[0], alpha=.75)
+    ys, xs_ = np.nonzero(a > .5)
+    if len(xs_) == 0: return L
+    area = len(xs_)
+    top_y = np.where((a > .5).any(0), np.argmax(a > .5, 0), h).astype(f32)
+    dtop = ys - top_y[xs_]
+    wgt = np.exp(-dtop / max(8., upper * float(np.percentile(dtop, 90) + 1))); wgt /= wgt.sum()
+    def spots(n):
+        # slabs hang from points gathered toward the rock's tops; the lower rock stays quiet
+        idx = r.choice(len(xs_), n, p=wgt)
+        S = np.c_[xs_[idx] + x0, ys[idx] + y0].astype(float)
+        return S[np.argsort(S[:, 1])]
+    mids = int(area / (36 * 84 * size * size) * 1.6 * dens) + 4
+    for (x, y) in spots(mids): slab(x, y - 20 * size, r.uniform(30, 72) * size, r.uniform(40, 100) * size, r.normal(0, .02), 1.1)
+    nch = int(area / (14 * 30 * size * size) * .9 * dens * chips) + 4
+    for (x, y) in spots(nch):
+        if r.random() > .25 + 1.5 * vat(x, y): continue
+        slab(x, y - 8 * size, r.uniform(7, 20) * size, r.uniform(14, 46) * size, r.normal(0, .025), .6)
+    # the lit lip: a broken pale line along the rock's upper contour, toward the light
+    if rim > 0:
+        tops = np.c_[np.arange(w), top_y]
+        ok = top_y < h - 2
+        q = tops[ok].astype(float) + [x0, y0 + 1.2 * size ** .5]
+        i = 0
+        while i < len(q) - 6:
+            n_ = int(r.integers(8, 40 * size ** .5)); seg_ = q[i:i + n_:3]
+            if len(seg_) >= 3 and r.random() < .75:
+                c.line(seg_, r.uniform(1.0, 2.2) * size ** .5, col(min(1., vat(seg_[0][0], seg_[0][1] + 6) + .45 * rim)), (.2, .4), .4, seed=i, alpha=r.uniform(.5, .9))
+            i += n_ + int(r.integers(4, 20))
+    f_ = c.rgba()
+    sa = f_[..., 3] * a
+    colr = base * (1 - sa[..., None]) + f_[..., :3] / np.maximum(f_[..., 3:4], 1e-3) * sa[..., None]
+    hue = fbm(h, w, (120, 50), (1, .5), seed + 12)[..., None]
+    colr = np.clip(colr * (1 + hue * np.array([.030, -.006, -.016], f32)), 0, 1).astype(f32)
+    # grain: short strokes of near tones laid along each plane, kept inside it
+    hw = 2.4 * size ** .75
+    am = (a > .6).astype(f32)
+    n = int(am.sum() / (hw * hw * 9))
+    if n > 10:
+        xs, ys2 = scatter_mask(am, n, r)
+        ix, iy = np.clip(xs.astype(int), 0, w - 1), np.clip(ys2.astype(int), 0, h - 1)
+        c0 = colr[iy, ix] * (1 + r.normal(0, .075, (n, 1))).astype(f32)
+        c0 = c0 + (r.random((n, 1)) < .08) * (rgb(pal['lichen']) - c0) * .45
+        an = ang[iy, ix] + r.normal(0, .25, n)
+        cvt = Canvas(img=colr, h=h, w=w)
+        cvt.strokes(arcs(xs, ys2, an, hw * r.uniform(2, 5, n), r.normal(0, .3, n)), hw * r.uniform(.3, .65, n), np.clip(c0, 0, 1), op=r.uniform(.35, .8, n),
+                    dry=r.uniform(0, .6, n), seed=seed + 77, lab=lab, LAB=lab[iy, ix], bristle=.08)
+        colr = cvt.img
+    out = repaint(colr, (6.0 * size ** .7, 3.0 * size ** .7), seed=seed, angle=ang + fbm(h, w, (40,), None, seed + 2) * .1, lab=lab, mask=(a > .4).astype(f32),
+                  thr=(0, .02), density=1.15, aspect=4.0, jit=(.003, .012, .03), op=.75, dry=.5, curve=.2, bristle=.08)
+    colr = colr * (.3 + keep) + out * (.7 - keep)
+    M = L.copy()
+    M[y0:y1, x0:x1, :3] = colr * a[..., None]
+    return M
+
+
+def paint_island(cam, palette='night', at=(0, 0, 5), light=None, seed=3, gouache=True, veg=True, slab=0.):
     r = np.random.default_rng(seed)
     rocks = layout(at, r)
     L, info = paint_rocks(cam, rocks, palette, light, seed, gouache)
+    if slab > 0:
+        L = slabs(L, palette, seed + 31, size=slab, side=-1)
     if veg:
         L = vegetate(L, info['top'], cam, palette, seed + 7)
     return L, info
@@ -314,3 +443,71 @@ class Thrift:
                 o = np.argsort(vv)
                 P = arcs(fx[o], fy[o], aa[o], R * .45, .4, K=3)
                 cv.strokes(P, R * .36, plants.pick(pal['thrift'], vv[o]), seed=ci * 31 + k, shape='round', bristle=.03)
+
+
+# ------------------------------------------------------------------ grass in the wind (from The Last Page, balc_life.py)
+def hash01(*k):
+    v = math.sin(sum((i + 1) * 12.9898 * (float(a) + 1.7) for i, a in enumerate(k))) * 43758.5453
+    return v - math.floor(v)
+
+
+def gust(x, f, span=1500., per=26., calm=.42):
+    """wind strength 0..1.2 at screen x, gust fronts travelling to the right"""
+    x = np.asarray(x, float)
+    a = .5 + .5 * np.sin(2 * np.pi * (f / per - x / span))
+    b = .5 + .5 * np.sin(2 * np.pi * (f / 9.4 - x / (span * .36)) + 1.3)
+    return calm + (1 - calm) * a ** 1.6 + .20 * (b - .5)
+
+
+# ------------------------------------------------------------------ grass
+class Grass:
+    """after The Last Page.  tufts = [(x, y, n, height, spread, depth)]  every blade is its own curve"""
+    def __init__(self, tufts, seed=1, pal=None, wk=.055, wmin=.9, lean=.35):
+        r = np.random.default_rng(seed); B = []
+        for (x, y, n, h, sp, dep) in tufts:
+            for j in range(n):
+                u = r.normal(0, .5)
+                L = h * r.uniform(.45, 1.0) * (1 - .3 * min(1, abs(u)))
+                B.append((x + u * sp, y + r.normal(0, sp * .05) + abs(u) * sp * .04, L, -math.pi / 2 + u * .5 + r.normal(0, .12), r.uniform(.75, 1.25), r.uniform(0, 1), dep, r.uniform(0, 100), r.uniform(-.5, .5)))
+        B = np.array(B, float).reshape(-1, 9); o = np.argsort(B[:, 6] + B[:, 5] * .4, kind='stable'); self.B = B[o]
+        self.pal = pal or [('#5f6a4a', '#6f6f52', '#57635a'), ('#8a8750', '#94904f', '#7c7e52'), ('#b9ab5c', '#d2c067', '#c6b55f'), ('#ecd98a', '#f6e7a2', '#e4cf7c')]
+        self.wk, self.wmin, self.lean = wk, wmin, lean
+        tone = np.clip(self.B[:, 5], 0, .999)
+        k = np.select([tone < .34, tone < .70, tone < .92], [0, 1, 2], 3)
+        c = np.stack([rgb(self.pal[a][int(hash01(i, 3) * 3)]) for i, a in enumerate(k)]) if len(B) else np.zeros((0, 3), f32)
+        self.col = jit_color(c, r, .006, .012, .02) if len(B) else c
+        self.seed = seed
+
+    def polys(self, f, wind=1.0, K=7, gfun=gust):
+        B = self.B; d = f // 2; fd = d * 2
+        s = np.linspace(0, 1, K)
+        g = gfun(B[:, 0], fd + B[:, 7] * .03) * wind
+        fl = np.sin(fd * .9 * B[:, 4] + B[:, 7]) * .16 * g + np.sin(fd * .47 + B[:, 7] * 2.) * .08
+        # whole-blade lean plus a bend that grows to the tip; the tip lags (overlap)
+        gl = gfun(B[:, 0], fd - 3 + B[:, 7] * .03) * wind
+        bend0 = g * self.lean * B[:, 4]
+        bend1 = gl * 1.15 * B[:, 4] + fl + B[:, 8] * .4
+        th = B[:, 3][:, None] + bend0[:, None] * s[None] ** .6 + bend1[:, None] * s[None] ** 1.8
+        step = (B[:, 2] / (K - 1))[:, None]
+        px = np.cumsum(np.cos(th) * step, 1); py = np.cumsum(np.sin(th) * step, 1)
+        P = np.stack([B[:, 0][:, None] + np.c_[np.zeros(len(B)), px[:, :-1]], B[:, 1][:, None] + np.c_[np.zeros(len(B)), py[:, :-1]]], -1)
+        r = np.random.default_rng(self.seed * 1000 + d)
+        P[:, 1:] += r.normal(0, .35, P[:, 1:].shape)
+        return P
+
+    def draw(self, cv_, f, wind=1.0, tint=None, op=.95, K=7, gfun=gust):
+        if len(self.B) == 0: return cv_
+        P = self.polys(f, wind, K, gfun)
+        c = self.col if tint is None else np.clip(self.col * tint, 0, 1)
+        cv_.strokes(P, np.maximum(self.wmin, self.B[:, 2] * self.wk * .5), c, op, 0., seed=self.seed, shape='taper', bristle=.05)
+        # a few seed heads on the longest stalks
+        sel = np.nonzero((self.B[:, 5] > .80) & (self.B[:, 2] > 34))[0][::2]
+        if len(sel):
+            tip = P[sel, -1]; e = P[sel, -1] - P[sel, -2]; e = e / (np.hypot(*e.T)[:, None] + 1e-6); L = self.B[sel, 2]
+            for j in range(4):
+                q = tip - e * (L * .055 * j)[:, None]; n = np.c_[-e[:, 1], e[:, 0]] * ((-1) ** j)
+                A = q; B2 = q + (e * .7 + n * .55) * (L * .05)[:, None]
+                cv_.strokes(np.stack([A + (B2 - A) * t for t in (0, .35, .7, 1)], 1), np.maximum(.7, L * .014), c[sel] * np.array([1.0, .93, .86], f32), .9, 0, seed=j, shape='leaf')
+        return cv_
+
+

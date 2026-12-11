@@ -40,7 +40,7 @@ class Shot:
         self.hz = float(c0.project(np.array([0., 1e6, EYE0[2]]))[0][1])
         hz = self.hz
         self.sky, self.cov = (lambda a: (a[..., :3].copy(), a[..., 3].copy()))(ST.cached(f'lk_s4_sky_{VER}.npy', lambda: np.dstack(ST.sky_plate(H + 80, W + 260, hz + 40, seed=41))))
-        self.sea = SEA.Sea(seed=7, wind=(1., -.35), heading=math.atan2(-1, .25), lmax=80., lmin=2.4, steep=.15, n=9, env_amt=.5)
+        self.sea = SEA.Sea(seed=7, wind=(1., -.35), heading=math.atan2(-1, .25), lmax=80., lmin=2.4, steep=.17, n=9, env_amt=.5, smallk=.3)
         self.sea.textures()
         import lighthouse as lh
         self.lh = lh
@@ -119,6 +119,8 @@ class Shot:
         d = np.array(rg[:2]); p = np.array(rg[2:4]); amp = rg[4]; wid = rg[7]; lean = rg[8]
         if amp < 2.5: return
         pr = float(np.clip((t - (T - 2.0)) / 2.0, 0, 1)) ** 1.3
+        if pr < .2: return
+        fin = float(np.clip((pr - .2) / .3, 0, 1))
         perp = np.array([-d[1], d[0]])
         bs = np.linspace(-1.25, 1.25, 56) * wid
         env = np.exp(-(bs / wid) ** 2)
@@ -203,13 +205,13 @@ class Shot:
         guide = cv2.GaussianBlur(guide, (0, 0), bws * .6)
         painted = repaint(guide, (bws * 2.4, bws * 1.2), seed=f // 2 + 17, angle=ang, mask=(A > .5).astype(f32), thr=(0, .006), density=1.0,
                           aspect=5.0, jit=(.003, .008, .012), op=.8, dry=.12, curve=.5, bristle=.05, shape='leaf')
-        a_l = np.clip(sm(A, .9), 0, 1)
+        a_l = np.clip(sm(A, .9), 0, 1) * fin
         sub_c = cvs.img[y0:y1, x0:x1]; sub_a = cvs.a[y0:y1, x0:x1]
         def put(col, a_):
             na = a_ + sub_a * (1 - a_)
             sub_c[:] = np.where(na[..., None] > 1e-4, (col * a_[..., None] + sub_c * (sub_a * (1 - a_))[..., None]) / np.maximum(na, 1e-4)[..., None], sub_c)
             sub_a[:] = na
-        put(np.broadcast_to(rgb('#0f1b23'), (hh, ww, 3)), np.clip(hol * (.6 + .3 * pr), 0, 1))
+        put(np.broadcast_to(rgb('#0f1b23'), (hh, ww, 3)), np.clip(hol * (.6 + .3 * pr) * fin, 0, 1))
         put(painted, a_l)
         # white water: clumps of different sizes, broken, curling over along the lip, torn off to the right
         from lp.paint import arcs

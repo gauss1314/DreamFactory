@@ -62,7 +62,7 @@ class Shot:
         R = self.room
         fl = flicker(f)
         rot = self.rot(f)
-        Lt = R.light(lamp=fl, rot=rot, amb=1.0, moon=.10, beams=.35)
+        Lt = R.light(lamp=fl, rot=rot, amb=1.0, moon=.85, moon_col='#8090d0', beams=.35)
         img = R.render(Lt)
         img = self.shadow(img, f, fl)
         R.lamp.draw(img, f, rot=rot, lit=.95 * fl, flame=1.0, glow=fl)

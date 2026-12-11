@@ -62,14 +62,14 @@ def sheet_paw(name='paw'):
     img = bg('#d8ccb4', '#c9bba2')
     env = O.Env(dict(dir=(.6, -.8), color='#ffe2b0', amt=.7), amb='#6a5a7a')
     k = 22.0
-    V = O.View(200, 1500, k, yaw=.25, tilt=.05)
-    P = O.pose(pawR=(26.0, 58.0, 9.0), elbR=(0, -.3, 1))
+    V = O.View(200, 1500, k, yaw=.15, tilt=.75)
+    P = O.pose(pawR=(23.0, 56.0, 12.0), elbR=(0, -.3, 1))
     buf, X0, Y0 = O.draw(img, V, P, env, seed=5, parts=('armR',), ret_layer=True)
     h, w = buf.shape[:2]
     x0, y0 = max(0, X0), max(0, Y0); x1, y1 = min(W, X0 + w), min(H, Y0 + h)
     s = buf[y0 - Y0:y1 - Y0, x0 - X0:x1 - X0]
     img[y0:y1, x0:x1] = img[y0:y1, x0:x1] * (1 - s[..., 3:4]) + s[..., :3]
-    P2 = O.View(200, 1500, k, yaw=.25, tilt=.05).p(P['pawR'])[:2]
+    P2 = V.p(P['pawR'])[:2]
     cx, cy = int(P2[0]), int(P2[1])
     crop = img[max(0, cy - 300):cy + 150, max(0, cx - 420):cx + 180]
     comp.save(os.path.join(OUT, name + '.jpg'), crop)

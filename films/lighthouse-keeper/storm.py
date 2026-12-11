@@ -41,40 +41,44 @@ def sky_plate(h, w, hz, seed=1, light=(-.55, .62, .55), banks=None, break_x=None
     base = ramp(np.clip(y, 0, 1.2), [(0, a), (.55, '#383c4e'), (.85, b), (1.0, c), (1.2, c)])
     base = np.broadcast_to(base, (h, w, 3)).copy()
     x = np.arange(w, dtype=f32)[None]
-    if break_x is not None:          # a thin paler seam in the overcast, where the moon will come
-        g = np.exp(-((x - break_x) / (w * .22)) ** 2) * np.exp(-((y * hz - hz * .35) / (hz * .35)) ** 2)
-        base += g[..., None] * (rgb('#7d8494') - base) * .35
+    r = np.random.default_rng(seed)
+    yy = np.arange(h, dtype=f32)[:, None]
+    # rifts in the overcast: a few long, ragged openings where paler sky shows (painted before the cloud masses)
+    rifts = [(w * r.uniform(.15, .35), hz * r.uniform(.30, .42), w * r.uniform(.20, .30), hz * .06),
+             (w * r.uniform(.62, .85), hz * r.uniform(.55, .66), w * r.uniform(.15, .24), hz * .045)]
+    if break_x is not None: rifts.append((break_x, hz * .30, w * .26, hz * .08))
+    nn = fbm(h, w, (120, 40, 12), (1, .5, .25), seed + 31, aspect=1.6)
+    for (rx, ry, rw, rh) in rifts:
+        g = np.exp(-((x - rx) / rw) ** 2 * 1.5 - ((yy - ry) / rh) ** 2 + nn * .8)
+        g = smooth(.45, .62, g)
+        base += g[..., None] * (rgb('#646a7c') - base) * .8
+        base += (g * np.exp(-((yy - ry) / (rh * .45)) ** 2))[..., None] * (rgb('#8a90a2') - base) * .4
     ang = fbm(h, w, (260, 90), (1, .4), seed + 3) * .08 - .05
     base = repaint(base, (52, 24), seed=seed + 4, angle=ang, thr=(0, .004), density=.9, aspect=6.0, jit=(.002, .006, .01), op=.6, dry=.2, curve=.15, bristle=.02)
     # cloud masses: a layered Sky painted with light from below, flipped so the lobes hang down
     S = clouds.Sky(h, w, base[::-1].copy(), light=(light[0], -light[1], light[2]), seed=seed, layered=True)
-    T1 = clouds.tones('#7e8294', '#5e6274', '#43475b', '#30344a')
-    T2 = clouds.tones('#6c7083', '#4e5266', '#3a3e52', '#2a2e40')
-    T3 = clouds.tones('#8c90a0', '#6e7284', '#53576a', '#3c4054')
-    r = np.random.default_rng(seed)
+    T1 = clouds.tones('#868a9c', '#5e6274', '#41455a', '#2e3246')
+    T2 = clouds.tones('#73778a', '#4b4f63', '#363a4e', '#272b3c')
+    T3 = clouds.tones('#949aaa', '#737889', '#575b6d', '#40445a')
     if banks is None:
         banks = []
-        # far deck just above the horizon: long, low, soft
+        # the wall: one huge mass pressing in over the top of the frame, open at the rifts
+        banks.append((w * .72, h + 30, w * .72, hz * .58, 'T2', 11, .45))
+        banks.append((w * .00, h + 30, w * .30, hz * .40, 'T2', 12, .45))
+        # big separate masses under it, each its own size and height
+        for k, (fx, fb, fw, fh) in enumerate(((.10, .78, .30, .26), (.47, .70, .42, .30), (.88, .74, .26, .22), (.66, .58, .22, .14), (.30, .55, .16, .10))):
+            banks.append((w * fx, h - hz * (1 - fb) * 1.0 + hz * .0 + 0, w * fw, hz * fh, 'T1', 40 + k, .65))
+        # far low banks just above the horizon, paler with air
         xx = -100.
         while xx < w + 100:
-            wd = r.uniform(380, 700)
-            banks.append((xx + wd / 2, h - hz * r.uniform(.40, .52), wd, r.uniform(70, 120), 'T3', r.integers(1e6), .5))
-            xx += wd * r.uniform(.6, .85)
-        xx = -200.
-        while xx < w + 200:
-            wd = r.uniform(700, 1100)
-            banks.append((xx + wd / 2, h - hz * r.uniform(.05, .22), wd, r.uniform(200, 320), 'T1', r.integers(1e6), .6))
-            xx += wd * r.uniform(.55, .75)
-        xx = -300.
-        while xx < w + 300:
-            wd = r.uniform(1000, 1500)
-            banks.append((xx + wd / 2, h + 60 + hz * r.uniform(-.04, .06), wd, r.uniform(300, 420), 'T2', r.integers(1e6), .7))
-            xx += wd * r.uniform(.55, .7)
+            wd = r.uniform(240, 640)
+            banks.append((xx + wd / 2, h - hz * r.uniform(.80, .88), wd, r.uniform(30, 80), 'T3', int(r.integers(1e6)), .5))
+            xx += wd * r.uniform(.7, 1.3)
     TT = dict(T1=T1, T2=T2, T3=T3)
     for (bx, bb, bw, bh, tk, sd, dt) in banks:
-        S.bank(bx, bb, bw, bh, TT[tk], '#41455a', seed=int(sd), n=4, levels=2, tiers=2, detail=dt * .6, soft=1.4, pool=.0, lit=.14, half=.30,
-               lost=1.0, foot=.75, contrast=.8)
-    out = S.paint(seed + 9, sizes=(22, 11, 5))
+        S.bank(bx, bb, bw, bh, TT[tk], '#41455a', seed=int(sd), n=4 if tk != 'T2' else 5, levels=3 if tk != 'T3' else 2, tiers=2, detail=min(1., dt + .2), soft=.3 if tk != 'T3' else 1.0,
+               pool=.0, lit=.30, half=.34, lost=.8, foot=.7, contrast=1.25, rim='#aab0c0', rim_amt=.7 if tk != 'T3' else .25)
+    out = S.paint(seed + 9, sizes=(18, 9, 4.5))
     L = S.layer(out)[::-1]
     cov = S.A[::-1].copy()
     img = base * (1 - L[..., 3:4]) + L[..., :3]
@@ -98,12 +102,12 @@ class Rain:
         r = np.random.default_rng(seed)
         self.layers = []
         # (count, length px, width px, speed px/frame, opacity, blur)
-        for k, (n, L, wd, sp, op, bl) in enumerate(((2600, 26, 1, 46, .22, 0), (1400, 60, 1, 80, .30, 0), (420, 150, 2, 150, .30, 1.2), (70, 380, 3, 260, .22, 2.4))):
+        for k, (n, L, wd, sp, op, bl) in enumerate(((1300, 22, 1, 40, .13, 0), (700, 55, 1, 78, .22, 0), (260, 170, 2, 160, .42, .7), (46, 420, 3, 280, .34, 1.4))):
             n = int(n * dens)
             self.layers.append(dict(x=r.uniform(-.3, 1.3, n) * w, y=r.uniform(0, 1, n) * (h + L * 2), L=L * r.uniform(.6, 1.3, n), wd=wd,
                                     sp=sp * speed * r.uniform(.85, 1.15, n), op=op * r.uniform(.4, 1, n), bl=bl))
         # far curtains: noise stretched along the fall, rotated by the lean
-        g = fbm(h * 2, w * 2, (260, 70, 18), (1, .6, .35), seed + 1, aspect=.10)
+        g = fbm(h * 2, w * 2, (420, 140, 40), (1, .55, .25), seed + 1, aspect=.12)
         u = (np.arange(h, dtype=f32) / h)[:, None]
         g = g[h:] * (1 - u) + g[:h] * u                      # periodic in y: T(0) = T(h) = g[h]
         v = (np.arange(w, dtype=f32) / w)[None]

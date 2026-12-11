@@ -184,8 +184,8 @@ def _tone(V, LAM, FOLD, FAR, MPP, ALONG, FU, FV, MF, CR, GL, BM, T, C, thr, prm,
             bn = _tex(T, 0, CR[y, x] * 23., ALONG[y, x] * 46.)
             bf = _tex(T, 0, x * .55 + 300, y * 2.4)
             b = bn * nw + bf * (1 - nw) * .85
-            vb = V[y, x] + b * prm[4]
-            s1 = _sm(thr[0] - e, thr[0] + e, vb); s2 = _sm(thr[1] - e, thr[1] + e, vb); s3 = _sm(thr[2] - e, thr[2] + e, vb)
+            vb = V[y, x] + b * (prm[4] + .04 * nw)
+            s1 = _sm(thr[0] - e, thr[0] + e, vb); s2 = _sm(thr[1] - e, thr[1] + e, vb); s3 = _sm(thr[2] - e, thr[2] + e, vb); s4 = _sm(thr[3] - e, thr[3] + e, vb)
             lam = LAM[y, x]
             fold = FOLD[y, x]
             st = _tex(T, 1, FU[y, x] * 26., FV[y, x] * 70.) * _sm(.15, .45, _tex(T, 0, FU[y, x] * 3.1 + 200., FV[y, x] * 4.3) + .25)
@@ -204,7 +204,8 @@ def _tone(V, LAM, FOLD, FAR, MPP, ALONG, FU, FV, MF, CR, GL, BM, T, C, thr, prm,
                 c += (C[1, k] - c) * s1
                 c += (C[2, k] - c) * s2
                 c += (C[3, k] - c) * s3
-                c *= 1 + (.05 + .06 * nw) * b
+                c += (C[10, k] - c) * s4
+                c *= (1 + (.05 + .05 * nw) * b) * (1 + .45 * nw * (min(.9, max(0.0, V[y, x])) - .42))
                 c += (C[9, k] - c) * min(1.0, GL[y, x] * (.8 + .5 * b))
                 c += bmv * (C[6, k] * .6 - c * .3)
                 fc = C[5, k] + (C[4, k] - C[5, k]) * fl
@@ -223,7 +224,7 @@ def ridge(direction, p0, speed, amp, back=14., front=6., width=40., lean=.35):
 
 class Sea:
     def __init__(self, seed=1, wind=(1., -.35), heading=None, n=11, lmax=70., lmin=2.6, steep=.10, Q=.62, spread=.55,
-                 env_amt=.42, group=3.2, scale=1.0):
+                 env_amt=.42, group=3.2, scale=1.0, smallk=0.0):
         r = np.random.default_rng(seed)
         self.wind = np.asarray(wind, float) / np.linalg.norm(wind)
         base = math.atan2(self.wind[1], self.wind[0]) if heading is None else heading
@@ -234,6 +235,7 @@ class Sea:
         k = 2 * np.pi / lam
         a = steep * lam / (2 * np.pi) * np.linspace(1., .55, n) * scale
         a[0] *= 1.25
+        a = a * (lam / lam[0]) ** smallk          # small waves less steep: the big swell carries the form
         self.KX = (k * np.cos(ang)).astype(np.float64); self.KY = (k * np.sin(ang)).astype(np.float64)
         self.A = a.astype(np.float64)
         q = Q / (k * a * n)             # sum Q k a < 1 keeps the crests from looping
@@ -344,7 +346,7 @@ class Sea:
         sback = (nx * fh[0] + ny * fh[1])
         Lh = np.asarray(light, f32)
         side = (nx * Lh[0] + ny * Lh[1]) * .35
-        vN = .40 + 2.4 * sback + side + .12 * smooth(-.6, 1.2, G['pz'] / self.A[0]) - .08 * smooth(0, -1, G['pz'] / self.A[0])
+        vN = .36 + 3.2 * sback + side + .12 * smooth(-.6, 1.2, G['pz'] / self.A[0]) - .08 * smooth(0, -1, G['pz'] / self.A[0])
         nearness = smooth(.9, .10, z * z / (foc * max(cam.eye[2], 1.)) / sc) * pal.get('form', 1.0)
         v = v * (1 - nearness) + vN * nearness
         J = G['J']
@@ -356,6 +358,7 @@ class Sea:
             cf = cv2.remap(self._caps, (G['bx'] / csc * 2.56).astype(f32) % 256, (G['by'] / csc * 2.56).astype(f32) % 256, cv2.INTER_LINEAR, borderMode=cv2.BORDER_WRAP)
             cf = smooth(.42, .75, cf)
             fold = fold * ((1 - camt) + camt * 1.8 * cf)
+            fold = np.maximum(fold, cf * camt * smooth(.8, 1.25, G['pz'] / self.A[0]))      # caps riding the highest crests
             v = v + .05 * camt * (cf - .5)
         if lip > 0:               # the lip: foam riding the top edge of every near crest that hides the sea behind it
             zab = np.vstack([z[:1], z[:-1]])
@@ -378,7 +381,7 @@ class Sea:
         fv = (-G['bx'] * self.wind[1] + G['by'] * self.wind[0])
         lst = [v, lam, fold, far, mpp, along, fu, fv, M.astype(f32), cross, gl] + ([beam] if beam is not None else [])
         for i_ in (0, 1, 2):          # the column renderer is not antialiased across columns: soften before cutting tones
-            lst[i_] = cv2.GaussianBlur(np.asarray(lst[i_], f32), (0, 0), .8)
+            lst[i_] = cv2.GaussianBlur(np.asarray(lst[i_], f32), (0, 0), sigmaX=2.2, sigmaY=.7)
         if (h, w) != (Hh, Ww):
             lst = [cv2.resize(np.asarray(q, f32), (Ww, Hh), interpolation=cv2.INTER_LINEAR) for q in lst]
         v, lam, fold, far, mpp, along, fu, fv, Mf, cross, gl = lst[:11]
@@ -386,8 +389,8 @@ class Sea:
         bm = np.zeros((1, 1), f32) if bm is None else np.ascontiguousarray(bm, f32)
         P = lambda k, d: (rgb(pal[k]) if isinstance(pal[k], str) else np.asarray(pal[k], f32)) if k in pal else rgb(d)
         cols = np.stack([P('deep', '#16222b'), P('body', '#1c2a33'), P('face', '#2f4452'), P('sky_lo', '#5d6672'), P('foam', '#d8e2e6'),
-                         P('foam_sh', '#8d9aa6'), P('beam', '#fff2d0'), rgb('#e8f0ff'), P('fog', '#5a5f6e') if fog_col is None else (rgb(fog_col) if isinstance(fog_col, str) else np.asarray(fog_col, f32)), P('glass', '#2f5652')]).astype(f32)
-        thr = np.asarray(pal.get('thr', (.25, .36, .48)), f32)
+                         P('foam_sh', '#8d9aa6'), P('beam', '#fff2d0'), rgb('#e8f0ff'), P('fog', '#5a5f6e') if fog_col is None else (rgb(fog_col) if isinstance(fog_col, str) else np.asarray(fog_col, f32)), P('glass', '#2f5652'), P('sky_hi', '#66717d')]).astype(f32)
+        thr = np.asarray(tuple(pal.get('thr', (.25, .36, .48)))[:3] + (pal.get('thr_hi', .66),), f32)
         prm = np.array([crest_foam, streak, flash, fog_k[1] if fog_col is not None else 0., pal.get('bamt', .17), pal.get('foam_amt', 1.0)], f32)
         c = np.empty((Hh, Ww, 3), f32); foam = np.empty((Hh, Ww), f32)
         _tone(*(np.ascontiguousarray(a_, f32) for a_ in (v, lam, fold, far, mpp, along, fu, fv, Mf, cross, gl)), bm, T, cols, thr, prm, c, foam)
@@ -478,7 +481,7 @@ def burst(cv_img, cx, cy, size, age, seed=0, wind=(1., 0.), col='#d8e2e6', shade
     m_ = 4
     lag = r.uniform(0, .35, (n, m_))                      # several lumps strung out along each throw
     tq_ = np.clip(tt[:, None] - lag, 0, None)
-    xs = cx + vx[:, None] * tq_ + wind[0] * size * .18 * tear * tq_ ** 2 + r.normal(0, size * .09, (n, m_)) * (.4 + tq_)
+    xs = cx + vx[:, None] * tq_ + wind[0] * size * .18 * tear * tq_ ** 2 + r.normal(0, size * .05, (n, m_)) * (.4 + tq_)
     ys = cy + vy[:, None] * tq_ + .5 * gpx * tq_ ** 2 + r.normal(0, size * .04, (n, m_))
     fade = np.clip(1 - (tq_ - T * .45) / (T * .9), 0, 1)
     rad = size * r.uniform(.012, .055, (n, m_)) ** 1.0 * (1 - .45 * np.clip(tq_ / T, 0, 1)) * (.5 + .5 * sp[:, None]) * (1 + .8 * np.exp(-tq_ / .12))
@@ -494,7 +497,7 @@ def burst(cv_img, cx, cy, size, age, seed=0, wind=(1., 0.), col='#d8e2e6', shade
         cv_img.strokes(P, rad.ravel()[keep], C.astype(f32), op=np.clip(fade.ravel()[keep] * r.uniform(.8, 1.0, keep.sum()), 0, 1), dry=np.clip(.35 + .5 * (1 - fade.ravel()[keep]), 0, .9),
                        seed=seed, shape='leaf', bristle=.08)
     # drops at the tips
-    m = n * 7
+    m = n * 4
     i = r.integers(0, n, m)
     tq = tt[i] * r.uniform(.8, 1.15, m)
     dx = r.normal(0, size * .06, m) * (1 + 2 * tq); dy = r.normal(0, size * .05, m) * (1 + 2 * tq)
