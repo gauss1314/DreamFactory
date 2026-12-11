@@ -476,14 +476,19 @@ def _close_finish(p, col, a):
     h, w = col.shape[:2]
     cv = Canvas(img=col, h=h, w=w)
     g = (p.panes > .6).astype(f32) * (p.glass > .6) * (p.ink < .05)
-    n = int(g.sum() / 1400)
+    rg = p.ring(Z_LWALL + .03, R_GLASS, 60) - (p.x0, p.y0)
+    o = np.argsort(rg[:, 0])
+    ylim = np.interp(np.arange(w), rg[o, 0], rg[o, 1], left=-1, right=-1)
+    g = g * (np.arange(h)[:, None] < ylim[None]) * (ylim[None] > 0)
+    g = cv2.erode(g, np.ones((9, 9), np.uint8))
+    n = int(g.sum() / 3200)
     if n > 5:
         x, y = scatter_mask(g, n, r)
         sky = rgb(pal['sky']); hi = mix(sky, rgb('#ffffff'), .45)
         c = np.where((r.random((n, 1)) < .25), hi, mix(sky, rgb(pal['glass']), r.uniform(0, .5, (n, 1)).astype(f32)))
         an = np.full(n, -1.05) + r.normal(0, .08, n)
         L = p.pxm * r.uniform(.15, .55, n)
-        cv.strokes(arcs(x, y, an, L * 1.6, r.normal(0, .1, n)), p.pxm * r.uniform(.02, .06, n), np.clip(c, 0, 1), op=r.uniform(.05, .18, n), dry=r.uniform(.5, 1.2, n), seed=5, shape='flat', bristle=.06)
+        cv.strokes(arcs(x, y, an, L * 1.6, r.normal(0, .1, n)), p.pxm * r.uniform(.02, .06, n), np.clip(c, 0, 1), op=r.uniform(.04, .13, n), dry=r.uniform(.6, 1.3, n), seed=5, shape='flat', bristle=.06)
     d = (p.domem > .6).astype(f32) * (p.ink < .05)
     n = int(d.sum() / 160)
     if n > 5 and hasattr(p, 'dome_top'):
