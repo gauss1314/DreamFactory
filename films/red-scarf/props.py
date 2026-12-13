@@ -21,8 +21,8 @@ from lp.ink import Cel, spl
 from lp.paint import rgb, mix
 
 f32 = np.float32
-LANTERN_REL = .42          # body (foot to vent cap) / otter standing height
-BAIL_REL = .36             # the wire bail above the cap, in body heights
+LANTERN_REL = .30          # body (foot to vent cap) / otter standing height: a 12 cm lantern for a 40 cm otter
+BAIL_REL = .34             # the wire bail above the cap, in body heights
 FISH_REL = .30             # nose to tail fork / otter standing height
 FLAME = '#ffc46b'          # the colour script's lamp colour
 LINE = '#2a1c22'
