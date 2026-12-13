@@ -168,7 +168,7 @@ def act_s3(f, M):
                    blink=.25, tail=-.1)
     back = G.pose(cower, head=(8.0, 44.0, 0.0), pitch=.0, hyaw=.55, hpitch=-.05, squint=.15, blink=0.0, puff=.9)
     threat = G.pose(cower, body=(0.0, 27.0, 0.0), head=(19.0, 60.0, 0.0), pitch=.32, hyaw=.75, hpitch=.28, gape=1.0, squint=0.0, blink=0.0, puff=1.0,
-                    wR_spread=.9, wR_roll=.62, wR_sweep=.15, wR_bend=-.15, wL_spread=.42, wL_roll=-.05, tail=.15, tailfan=.6)
+                    wR_spread=.6, wR_roll=.4, wR_sweep=.3, wR_bend=.5, wR_twist=-.8, wL_spread=.3, wL_roll=.2, tail=.15, tailfan=.6)
     settle = G.pose(cower, body=(0.0, 24.0, 0.0), head=(15.0, 51.0, 0.0), hyaw=.6, hpitch=.02, squint=0.0, blink=0.0, puff=.85,
                     wR_spread=.12, wR_roll=.1, wL_spread=.2)
     P = keys(t, [(0.0, cower), (1.3, cower), (1.75, back), (1.92, back), (2.0, threat), (3.3, threat), (3.9, settle), (6.0, settle)])

@@ -188,6 +188,10 @@ def wing_geo(P, side, Rb, bc):
     Ax = np.array([0.0, math.sin(phi), math.cos(phi)])
     An = np.array([0.0, math.cos(phi), -math.sin(phi)])
     Ay = np.array([-1.0, 0.0, 0.0])
+    if twist:
+        # pitch the wing about its own span (angle of attack): + turns the upper surface toward the front
+        Rt = rot(Ax, twist)
+        Ay, An = Rt @ Ay, Rt @ An
     Rs = rot((0, 1, 0), -sweep)                 # sweep forward (+) about the vertical
     Ax, Ay, An = Rs @ Ax, Rs @ Ay, Rs @ An
     Rw = np.stack([Ax, Ay, An], 1)
@@ -266,7 +270,7 @@ def wing_geo(P, side, Rb, bc):
     plate3 = np.array([to3(p[0], p[1], .6) for p in plate2])
     nrm = T @ np.array([0, 0, 1.0])
     return dict(feathers=polys, plate=plate3, plate2=plate2, n=nrm, S=S, E=to3(*E2), W=to3(*W2), H=to3(*H2), T=T, to3=to3,
-                tipP=polys[NPRI - 1]['tip'], spread=sp, side=side, bend=bend)
+                tipP=polys[NPRI - 1]['tip'], spread=sp, side=side, bend=bend, mess=mess)
 
 
 def _feather_colors(env, fd, adult, under):
@@ -332,13 +336,18 @@ def wing_layer(V, wg, env, k, lw, seed, adult=False, detail=True):
                 cel.line(ol, max(.55, w), lc, (.2, .2), .2, seed=seed * 5 + fd['i'] * 3 + len(fd['kind']), tremor=.2, alpha=.92)
         # covert plate on top
         pl = V.p(wg['plate'])[:, :2]
+        messy = wg.get('mess', 0.0) > .2
+        if messy:
+            # the ruffled wing: its feathers point every way, so the plate's trailing edge would cross itself; draw the
+            # plate as the hull it covers
+            pl = cv2.convexHull(pl.astype(np.float32)).reshape(-1, 2).astype(float)
         pl = spl(pl, closed=True, n=6)
         pl = pl + rr.normal(0, .3, pl.shape)
         mname = 'under' if under else ('grey' if adult else 'body')
         lit, shd, rim = env.colors(mname)
         lit_ = ndl0 > env.thr - .05
         cel.fill(pl, lit if lit_ else shd)
-        if not under and detail and k > .6:
+        if not under and detail and k > .6 and not messy:
             # a cast shadow of the coverts on the flight feathers is in the plate's own trailing scallops;
             # pale fringes on the coverts: a few scallop rows (juvenile), nothing on the adult
             if not adult:
@@ -412,11 +421,11 @@ def build(P, V, adult=False):
         fy = P['fy' + key]
         fd = unit([math.cos(fy) * (1 - tuck) - tuck, -.05 - .3 * tuck, math.sin(fy) * (1 - tuck) + s_ * .12])
         Rfd = O.frame_from(fd); lat = Rfd[:, 2]
-        prim = [Cone(kn, an, 2.5, 2.0, None, fr_b),
-                Ell(an + fd * 3.0 + [0, -1.4, 0], (4.0, 1.2, 2.6), Rfd, None, fr_b)]
+        prim = [Cone(kn, an, 1.9, 1.45, None, fr_b),
+                Ell(an + fd * 3.0 + [0, -1.4, 0], (3.6, 1.0, 2.2), Rfd, None, fr_b)]
         for q in (-1.0, 0.0, 1.0):
             d_ = unit(fd + lat * q * .62)
-            prim.append(Cone(an + fd * 1.5 + [0, -1.6, 0], an + d_ * 8.5 + [0, -1.9, 0], 1.5, 1.0, None, fr_b))
+            prim.append(Cone(an + fd * 1.5 + [0, -1.6, 0], an + d_ * 8.5 + [0, -1.9, 0], 1.15, .75, None, fr_b))
         # the web between the toes
         prim.append(Ell(an + fd * 5.2 + [0, -1.9, 0], (3.4, .7, 4.0), Rfd, None, fr_b))
         pc = Piece('leg' + key, prim, 'leg', k=.8, roots=[(kn, 3.2)], rim=.6)
