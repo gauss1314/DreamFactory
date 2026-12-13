@@ -28,7 +28,7 @@ ICE_Y = OUT_Y - .018                 # icicles hang from the lintel's front edge
 TIP_Z = LINTEL_Z - .255
 GRAV = 9.81
 MOUND = .055                         # the lump of clear ice the drips have built on the sill under the icicle
-VER = 'v7'
+VER = 'v8'
 
 
 def _px(p):
@@ -215,7 +215,7 @@ class Shot:
         win = CT.stepped(S.lights('window', keep=.5) * 2.3, S.tx)
         rev = (S.mat == CT.M_REVEAL)
         win = np.where(rev, np.minimum(win, .62) * (.93 + .07 * S.tx * 6), win)    # the white reveal, not blown
-        day = A * (amb[..., None] * rgb('#8e8ca4') * .95 + win[..., None] * rgb('#c8d2e6') * 1.25)
+        day = A * (amb[..., None] * rgb('#a09088') * .95 + win[..., None] * rgb('#c8d2e6') * 1.25)
         dim = A * (amb[..., None] * rgb('#3e3c5c') * .95 + win[..., None] * rgb('#66729e') * .85)
         # the bright reveal and sill throw a cold bounce back onto the wall round the opening, falling off with distance
         opening = np.isin(S.mat, (CT.M_REVEAL, CT.M_SILL, CT.M_GLASS, CT.M_FRAME)).astype(np.uint8)
@@ -229,7 +229,7 @@ class Shot:
         dim = CT._finish_plate(dim, Ls * .7, .35)
         # a cold daylit room: the colours sit back in the bright air
         g = day.mean(-1, keepdims=True)
-        day = 1 - (1 - (g + (day - g) * .86)) * (1 - rgb('#dce2ee') * .14)
+        day = 1 - (1 - (g + (day - g) * .97)) * (1 - rgb('#dce2ee') * .07)   # still the wood of s6/s9, only cooler
         return day.astype(f32), dim.astype(f32)
 
     def ice_set(self):
