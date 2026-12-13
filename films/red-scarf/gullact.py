@@ -142,6 +142,9 @@ RIM2 = dict(s3='#8a8cc8', s4='#8a8cc8', s5='#8a8cc8', s6='#8a6a8a', s7='#6070b0'
 def env_for(key, M, **kw):
     L = dict(M.get('light') or dict(dir=(.6, -.8), color='#ffc46b', amt=.8))
     a = dict(amb=AMB.get(key, '#6a6a90'), rim2col=RIM2.get(key, '#8ea6d6'))
+    if M.get('backlit'):
+        # against the low sun: the body goes into a soft violet half-tone, the outline burns gold
+        a.update(dark=.32, front=-.25, rim=1.5)
     a.update(kw)
     return G.GEnv(L, **a)
 
@@ -532,7 +535,7 @@ def act_s16(f, M):
     k0 = k_of(M, 1.0)
     ry = rail_y(M, 1000.0) if 'rail_top' in M else 780.0
     # below the rail -> over it at `rise` -> up into the gold sky; the long call while gliding; then up and away
-    ks = [(0.0, (1000.0, 1300.0)), (rise, (1010.0, ry - 40)), (2.6, (930.0, 470.0)), (cry - .3, (860.0, 330.0)),
+    ks = [(0.0, (1000.0, 1360.0)), (rise - .5, (1000.0, 1300.0)), (rise, (1010.0, ry - 40)), (2.6, (940.0, ry - 95)), (cry - .3, (860.0, 300.0)),
           (cry + 1.6, (760.0, 290.0)), (7.0, (600.0, 230.0)), (10.0, (330.0, 120.0))]
     pos = np.array(keys(t_, ks, e=lambda x: x))
     scale = keys(t_, [(0.0, 1.0), (cry, .9), (7.0, .7), (10.0, .45)], e=lambda x: x)
