@@ -24,9 +24,9 @@ except Exception:                       # the sea lane's boat; a stand-in is dra
 VER = 'v9'
 AT = (0., 0., 5.6)
 ZD = AT[2] + lh.Z_DECK
-EAZ, ER, EH = -140., 4.4, 1.1           # camera: azimuth round the tower (deg), distance from the axis, height above the deck (m)
-YAW, PITCH, FOCAL, CY0 = 24., 4., 950., 380.     # view heading (deg, world), a slight look down, a lens shifted up
-OAZ = -124.                              # the otter's place on the walkway (deg)
+EAZ, ER, EH = -137., 4.2, 1.05          # camera: azimuth round the tower (deg), distance from the axis, height above the deck (m)
+YAW, PITCH, FOCAL, CY0 = 23., 4., 950., 375.     # view heading (deg, world), a slight look down, a lens shifted up
+OAZ = -118.5                             # the otter's place on the walkway (deg): midway between two posts (-125, -115)
 R_OTTER = 2.68                           # just inside the railing (lh.R_RAIL 2.85)
 NPOST = 36                               # the railing's posts, as lighthouse._railing: every 10 degrees
 POST_W, RAIL_W, TOP_W = .045, .036, .056 # post, rail and top-rail thickness (m), lighthouse._railing's proportions

@@ -19,6 +19,10 @@ USAGE (other lanes: s4, s8 read this)
     I, d = lh.beam_field(cam, az, at)   # (H, W) volumetric beam intensity (0..~3, brightest looking down the beam) and
                                         #  the depth along the view ray (use d > tower depth to hide it behind the tower)
     img = lh.lamp_glow(img, cam, at, amt=1.0, col='#ffc46b')   # painted glow of the lantern in the air
+    L, m = lh.paint_tower(cam, 'dawn', 1.0, at, masks=True, lens=False)      # the lantern with no lens in it, and
+    Lz, (x0, y0) = lh.paint_lens(cam, 'dawn', 1.0, at, az=lamproom.lens_rot(shot, f))   # the turning optic alone (two
+        # bull's-eye panels; az = world azimuth of panel 1, counter-clockwise from above like beam_az), a small
+        # premultiplied layer at (x0, y0) to lay where m['glass'] * (1 - m['ink']) (glass not covered by the frame)
 
   paint_tower(cam, palette='night'|'storm'|'dawn', lamp=0..1, at=(x, y, z_ground), light=None, seed=7,
               house=True, rail='all'|'back'|'none', masks=False, gouache=True)
