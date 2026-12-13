@@ -10,10 +10,13 @@ from lp.paint import f32, rgb, smooth, fbm, Canvas, arcs
 from lp.comp import ease
 import sea as SEA, storm as ST, boat as BT
 
-VER = 'v5'
+VER = 'v6'
 AT = (0., 0., 8.)                    # lighthouse foot (island top)
-EYE0 = np.array([-10.0, -19.0, 27.6])
-TGT = np.array([40., 300., -3.])
+# a little higher over the lantern than the gallery, looking down across it and a little right of the line through
+# the lamp: from here a beam reads as a blade swinging over the sea for all but the moments it points along our
+# line of sight (twice a turn, 4 s apart: once into the lens at the declared sweep, once straight away)
+EYE0 = np.array([-10.0, -19.0, 31.5])
+TGT = np.array([94.6, 286.5, 2.0])
 FOC = 1120.
 PUSH = 1.0
 BOAT0 = np.array([-14., 122.])
@@ -149,7 +152,8 @@ class Shot:
         az = lh.beam_az(t, self.az0)
         dirs = ST.beam_dirs(az, tilt=-.002)
         G = self.sea.render(cam, t, h=H // 2, w=W // 2, s1=2600.)
-        bs = SEA.beam_on_surface(G, self.lamp, dirs, half=.03, reach=700., amt=1.2)
+        # where the cone's lower edge reaches the far sea, a pool of light slides over the swell
+        bs = SEA.beam_on_surface(G, self.lamp, dirs, half=.085, reach=900., amt=1.4)     # the lens spreads a few degrees down
         sc, Ms, info = self.sea.paint(G, cam, t, PAL, light=(-.5, .4, .75), beam=bs, fog_col='#5a6272', fog_k=(.0028, .8), caps=(110., .85), glass=.6)
         img = img * (1 - Ms[..., None]) + sc * Ms[..., None]
         zfull = cv2.resize(G['z'], (W, H), interpolation=cv2.INTER_NEAREST)
@@ -157,6 +161,9 @@ class Shot:
         if op > 0:
             img = self._moon_road(img, G, cam, op)
         img = img + (rgb('#606878') - img) * (self.mist * .75)[..., None]
+        # the pool is far out, in the fog and the mist band: lay its light over them as well, so it reads
+        pool = cv2.GaussianBlur(cv2.resize(np.clip(bs, 0, 1.2).astype(f32), (W, H), interpolation=cv2.INTER_LINEAR), (0, 0), 7.0)
+        img = comp.screen(img, (pool * Ms * .7)[..., None] * rgb('#ffe6b8'))
         # reef in white water
         R = self.sp_reef.roi(d, cam.cx, cam.cy)
         if R is not None:
@@ -169,9 +176,19 @@ class Shot:
         # the boat and its wake
         img = self._boat(img, cam, t, f)
         # volumetric beams through the rain
-        B = ST.beam_volume(cam, self.lamp, dirs, depth=np.where(zfull > 0, zfull, 0), t=t, reach=300., amt=.85, half=.009, r0=.75, gain=.8)
+        # each beam on its own: one swung toward our side of the tower passes in front of the lantern and gallery,
+        # one swung away passes behind them
+        v = cam.eye - self.lamp
+        dep = np.where(zfull > 0, zfull, 0)
+        Bs = [ST.beam_volume(cam, self.lamp, [d_], depth=dep, t=t, reach=700., amt=.85, half=.009, r0=.75, gain=2.2) for d_ in dirs]
+        vn = v / np.linalg.norm(v)
+        wf = [float(smooth(-.12, .12, float(np.dot(d_, vn)))) for d_ in dirs]      # eased, so nothing pops at the turn
+        B = np.maximum(Bs[0], Bs[1])
+        Bf = sum(b_ * w_ for b_, w_ in zip(Bs, wf)) if max(wf) > 1e-3 else None
+        Bb = sum(b_ * (1 - w_) for b_, w_ in zip(Bs, wf)) if min(wf) < 1 - 1e-3 else None
         cur = self.rain.curtains(f)
-        img = comp.screen(img, (B * (.8 + .35 * cur))[..., None] * rgb('#fff2d0'))
+        if Bb is not None:
+            img = comp.screen(img, (Bb * (.8 + .35 * cur))[..., None] * rgb('#fff2d0'))
         # the tower: lantern and gallery right under us
         R = self.sp_tower.roi(d, cam.cx, cam.cy)
         if R is not None:
@@ -180,24 +197,31 @@ class Shot:
             # the beams are born inside the lantern: seen through the panes they leave from the lamp's height
             bb = B[Y0:Y0 + hh, X0:X0 + ww] * gm
             img[Y0:Y0 + hh, X0:X0 + ww] = comp.screen(sub, (bb * 1.1)[..., None] * rgb('#fff2d0'))
+        if Bf is not None:
+            img = comp.screen(img, (Bf * (.8 + .35 * cur))[..., None] * rgb('#fff2d0'))
         img = lh.lamp_glow(img, cam, AT, amt=1.0, col='#ffc070')
         # rain, lit in the beams
         rs = self.rain.streaks(f)
         lit = .45 + 3.2 * np.clip(B, 0, 1)
         img = img + (rgb('#a8b6c4') * np.clip(lit, 0, 2.2)[..., None] * .8 - img) * (rs * .7)[..., None]
-        # the other beam across the lens
-        fa = self.flare_amt(t)
-        if fa > 0:
+        # a beam swinging round into the lens: the rain between us and the lamp lights up as a cone opening at us,
+        # the lantern blooms, and for a moment the whole picture is lit.  Twice a turn (the declared sweep, and 4 s on
+        # the other beam); how much is set by how close the beam points at us, so it rises and falls with the turn
+        core, broad, j = self.facing(dirs)
+        if broad > .01:
             lx, ly = lh.lamp_px(cam, AT)
-            q, _ = cam.project(self.lamp + np.array(dirs[0]) * 6.0)
-            img = ST.flare(img, lx, ly, fa, toward=(q[0] - lx, q[1] - ly))
+            q, _ = cam.project(self.lamp + np.array(dirs[j]) * 6.0)
+            img = comp.screen(img, (rgb('#fff2d0') * (.07 * broad + .16 * core)).reshape(1, 1, 3) * np.ones((H, W, 1), f32))
+            img = ST.flare(img, lx, ly, min(1., .3 * broad + .9 * core), toward=(q[0] - lx, q[1] - ly))
         return np.clip(img, 0, 1.5).astype(f32)
 
-    def flare_amt(self, t):
-        k = t - self.t_sweep
-        if k < -1.5 / 24: return 0.
-        if k < 0: return .3
-        return float(math.exp(-k / .1))
+    def facing(self, dirs):
+        """how squarely a beam points into the lens: (core, broad) falloffs of the angle, and which beam"""
+        v = self.cam0.eye - self.lamp; v = v / np.linalg.norm(v)
+        cs = [float(np.dot(np.asarray(d_), v)) for d_ in dirs]
+        j = int(np.argmax(cs))
+        a = math.degrees(math.acos(min(1., max(-1., cs[j]))))
+        return math.exp(-(a / 13.) ** 2), math.exp(-(a / 34.) ** 2), j
 
     def _tear(self, op):
         h, w = H // 4, W // 4

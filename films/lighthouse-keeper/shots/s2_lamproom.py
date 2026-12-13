@@ -33,13 +33,17 @@ class Shot:
     #   body to above the near edge; step: top of the lamp's round plinth (z = 10 cm) in front of the tank;
     #   filler: the mouth of the funnel on the brass filler pipe; lamp: where to hold the spout to pour
     #   (a little above the funnel: the oil thread from points['spout'] into the funnel is drawn here); wick: the flame inside the glass;
-    #   lens: where to wipe (lowest glass ring, within reach); hatch_lip: the near edge of the opening (left to
-    #   right): below this line the body is inside the well and hidden.
+    #   lens: where to wipe (lowest glass ring, within reach).
+    #   The hatch is lamproom's one hatch (LR.hatch_M): an open hole in the boards, the lid lying open on its
+    #   left.  hatch_lip: the near edge (left, right), the floor line at z = 0: below it the body is inside
+    #   the well and hidden; the paws rest on it.  hatch_ground: floor y at the middle of the lip.
+    #   ladder_top: tops of the two rails (left, right) hooked over the near edge: the otter climbs the
+    #   ladder facing the camera.  hatch_lid: the lid's four corners on the boards.
     M = dict(ground=950, x0=660, x1=1110, scale=290,
              light=dict(dir=(.45, -.89), color='#ffb458', amt=.85),
-             hatch=(660, 940), hatch_quad=((381, 1045), (862, 1002), (838, 876), (499, 898)),
+             hatch=(660, 940),
              step=(1206, 845), lamp=(1208, 606), filler=(1211, 652), wick=(1259, 500), lens=(1160, 596), window=(653, 416),
-             hatch_lip=((381, 1045), (862, 1002)))
+             **LR.hatch_M('s2'))
 
     def setup(self):
         self.room = LR.Room('s2', 'night')

@@ -1,16 +1,19 @@
-"""s9 黎明.  A still dawn after the storm, close on the otter.  The camera hangs just off the gallery, low, looking
-along it: the otter stands on the gallery floor and leans on the iron railing in the near third of the frame, the lantern
-(still lit) behind it at the upper left, and beyond the rail the calm sea breaking into gold under a sun just clear of the
-horizon.  The fishing boat passes under the tower and sounds its horn twice (3.0 s, 3.6 s), a V of wake opening behind
-it; a slow wave washes the reef (6.0 s); the lamp, its night's work done, goes out (9.0 s).  The air moves: thrift in the
-deck's cracks, the sea's glitter.  The camera dollies in: the gallery grows faster than the sea (two-layer parallax).
-The driver fades out the last 2 s."""
+"""s9 黎明.  A still dawn after the storm, high on the tower.  The camera hangs in the air just off the gallery at
+the lantern's height, level (a shifted lens, so the posts stand straight), and looks along the tower: the lantern
+with its turning lens at the upper left, the narrow gallery (the lantern wall, the walkway, the one railing of
+lighthouse.paint_tower) and below it the cornice and the shaft dropping out of the frame; the otter stands on the
+walkway and leans on the railing at its outer edge, facing the sea and the sun on the right.  Far below, the calm
+sea breaks into gold; the fishing boat comes in from the right and passes under the tower, sounding its horn twice
+(3.0 s, 3.6 s), a V of wake opening behind it; a slow wave washes the islet at the tower's foot (6.0 s); the lamp,
+its night's work done, goes out (9.0 s) and the lens runs down over 1.5 s.  The camera dollies in: the tower grows
+faster than the sea (two-layer parallax).  The driver fades out the last 2 s."""
 import numpy as np, cv2, math, os
 from lp import W, H, comp, clouds, cache_path
 from lp.paint import f32, rgb, mix, ramp, smooth, fbm, grid, repaint, mottle, Canvas, arcs, jit_color, lum
 from lp.ink import Cel, spl
 from lp.cam import Camera3D
 import lighthouse as lh
+import lamproom
 import island
 import otteract
 try:
@@ -18,24 +21,30 @@ try:
 except Exception:                       # the sea lane's boat; a stand-in is drawn if it is missing
     boat = None
 
-VER = 'v8'
+VER = 'v9'
 AT = (0., 0., 5.6)
 ZD = AT[2] + lh.Z_DECK
-EAZ, YAW = -120., 22.                    # camera azimuth round the tower, view heading (deg, world)
-OAZ = -110.                              # the otter's place on the gallery (deg)
+EAZ, ER, EH = -140., 4.4, 1.1           # camera: azimuth round the tower (deg), distance from the axis, height above the deck (m)
+YAW, PITCH, FOCAL, CY0 = 24., 4., 950., 380.     # view heading (deg, world), a slight look down, a lens shifted up
+OAZ = -124.                              # the otter's place on the walkway (deg)
+R_OTTER = 2.68                           # just inside the railing (lh.R_RAIL 2.85)
+NPOST = 36                               # the railing's posts, as lighthouse._railing: every 10 degrees
+POST_W, RAIL_W, TOP_W = .045, .036, .056 # post, rail and top-rail thickness (m), lighthouse._railing's proportions
+LENS_STOP = 1.5                          # s after the lamp goes out for the lens to run down
 
 
 def _cam():
-    eye = np.array([3.6 * math.cos(math.radians(EAZ)), 3.6 * math.sin(math.radians(EAZ)), ZD + .5])
-    y, p = math.radians(YAW), math.radians(2.5)
+    eye = np.array([ER * math.cos(math.radians(EAZ)), ER * math.sin(math.radians(EAZ)), ZD + EH])
+    y, p = math.radians(YAW), math.radians(PITCH)
     fwd = np.array([math.cos(y) * math.cos(p), math.sin(y) * math.cos(p), -math.sin(p)])
-    return Camera3D(eye, eye + fwd, focal=1100.)
+    return Camera3D(eye, eye + fwd, focal=FOCAL, cy=CY0)
 
 
 CAM = _cam()
 HZ = float(CAM.project(CAM.eye + np.r_[CAM.R[2][:2] / np.linalg.norm(CAM.R[2][:2]), 0] * 1e6)[0][1])
 SUN = (1590., HZ - 66.)
 SR = 44.
+PHC = math.atan2(CAM.eye[1] - AT[1], CAM.eye[0] - AT[0])        # the camera's azimuth seen from the tower axis
 
 
 def sun_dir(cam=CAM):
@@ -48,17 +57,27 @@ def _ring(az_deg, r, z):
     return np.stack([AT[0] + r * np.cos(a), AT[1] + r * np.sin(a), np.full(a.shape, z)], -1)
 
 
+def post_az():
+    """world azimuths (deg) of the railing's posts"""
+    return -180. + 360. * (np.arange(NPOST) + .5) / NPOST
+
+
+def _front(az_deg):
+    """on the camera's half of the drum (never hidden by the lantern): drawn after the lantern"""
+    return math.cos(math.radians(az_deg) - PHC) >= 0
+
+
 def _marks():
-    """marks for the otter: it stands on the gallery floor, leaning on the low rail, facing the sea and the sun"""
-    feet = _ring(OAZ, 2.68, ZD)[0]
+    """marks for the otter: it stands on the walkway, leaning on the low rail, facing the sea and the sun"""
+    feet = _ring(OAZ, R_OTTER, ZD)[0]
     (fx, fy), _ = CAM.project(feet)
     sc = float(CAM.scale(feet))
-    side = _ring([OAZ - 3.5, OAZ + 3.5], 2.68, ZD)
+    side = _ring([OAZ - 3.5, OAZ + 3.5], R_OTTER, ZD)
     S, _ = CAM.project(side)
     lean = CAM.project(_ring(np.linspace(OAZ - 9, OAZ + 9, 7), lh.R_RAIL, AT[2] + lh.Z_RAIL[1]))[0]
     top = CAM.project(_ring(np.linspace(OAZ - 9, OAZ + 9, 7), lh.R_RAIL, AT[2] + lh.Z_RAIL[-1]))[0]
     posts = []
-    for az in np.arange(-180, 180, 10) + 5:
+    for az in post_az():
         if abs(((az - OAZ + 180) % 360) - 180) < 16:
             b = CAM.project(_ring(az, lh.R_RAIL, ZD))[0][0]; t = CAM.project(_ring(az, lh.R_RAIL, AT[2] + lh.Z_RAIL[-1]))[0][0]
             posts.append(((float(b[0]), float(b[1])), (float(t[0]), float(t[1]))))
@@ -67,16 +86,18 @@ def _marks():
     return dict(ground=float(fy), x0=float(min(S[:, 0])), x1=float(max(S[:, 0])), scale=float(.40 * sc),
                 light=dict(dir=(float(sd[0]), float(sd[1])), color='#ffe7b8', amt=.85),
                 rail=[(float(x), float(y)) for x, y in lean], rail_h=float(lh.Z_RAIL[1] - lh.Z_DECK),
-                rail_top=[(float(x), float(y)) for x, y in top], rail_w=float(.045 * CAM.scale(_ring(OAZ, lh.R_RAIL, ZD)[0])),
+                rail_top=[(float(x), float(y)) for x, y in top], rail_w=float(RAIL_W * CAM.scale(_ring(OAZ, lh.R_RAIL, ZD)[0])),
                 posts=posts, facing='right',
                 lamp=(lx, ly), lamp_off=9.0, sun=SUN, back_light=dict(color='#ffc46b', at=(lx, ly), amt=.45, off=9.0))
 
 
+B_FROM, B_TO = (YAW - 39., 92.), (YAW - 16., 32.)        # the boat's track: (bearing from the camera, distance) at 0 s and 13 s
+
+
 def _boat_path(t):
-    """world position: from the right of the frame toward the tower foot, ~2.5 m/s, passing under the gallery"""
-    a0 = math.radians(YAW - 36.); a1 = math.radians(YAW - 4.)
+    """world position: in from the right, about 3.5 m/s, toward the islet under the tower"""
     q = t / 13.
-    a = a0 + (a1 - a0) * q; d = 78. - 16. * q
+    a = math.radians(B_FROM[0] + (B_TO[0] - B_FROM[0]) * q); d = B_FROM[1] + (B_TO[1] - B_FROM[1]) * q
     return CAM.eye[0] + d * math.cos(a), CAM.eye[1] + d * math.sin(a)
 
 
@@ -101,6 +122,7 @@ class Shot:
         cam = CAM
         sd = self.sd = sun_dir()
         light = sd * np.array([1, 1, .6]) + np.array([0, 0, .35])
+        self.light = light
         def cached(name, fn):
             p = cache_path(f's9_{name}_{VER}.npy')
             if os.path.exists(p): return np.load(p).astype(f32)
@@ -110,58 +132,54 @@ class Shot:
         sea = cached('sea', lambda: np.dstack(sea_plate(cam, sd)))
         self.sea, self.Y, self.sheen = sea[..., :3].copy(), np.nan_to_num(sea[..., 3], nan=1e4, posinf=1e4, neginf=1e4), sea[..., 4].copy()
         del sea
-        def reef():
-            L, info = island.paint_rocks(cam, reef_rocks(), 'dawn', light=light, seed=12, sizes=(5, 2.5, 1.3), tex=.06, dabs=.6, rim=.2, wet=.45)
+        def isle():
+            # the islet at the tower's foot, far below: the same rock as s1, painted from up here
+            L, info = island.paint_island(cam, 'dawn', AT, light=light, seed=3, slab=.5)
             from shots.s1_island import _foam
             return np.dstack([L, _foam(info['foam'], 110.)])
-        R = cached('reef', reef)
-        self.reef, self.foam = R[..., :4].copy(), R[..., 4].copy()
+        R = cached('isle', isle)
+        self.isle, self.foam = R[..., :4].copy(), R[..., 4].copy()
         del R
         def fore():
-            on, m = lh.paint_tower(cam, 'dawn', 1.0, AT, light=light, house=False, masks=True, seed=7, top_only=True)
-            off = lh.paint_tower(cam, 'dawn', 0.0, AT, light=light, house=False, seed=7, top_only=True)
+            # the whole tower (shaft, cornice, deck) at the shaft's detail, then the lantern, glass and dome again
+            # at the lantern's detail; the lens is left out of both and turned per frame
+            A = lh.paint_tower(cam, 'dawn', 1.0, AT, light=light, house=True, rail='none', seed=7, lens=False)
+            on, m = lh.paint_tower(cam, 'dawn', 1.0, AT, light=light, house=False, masks=True, seed=7, top_only=True, lens=False)
+            off = lh.paint_tower(cam, 'dawn', 0.0, AT, light=light, house=False, seed=7, top_only=True, lens=False)
             g = cv2.GaussianBlur(cv2.dilate(m['glass'], np.ones((5, 5), np.uint8)), (0, 0), 1.2)
+            clear = m['glass'] * np.clip(1 - cv2.GaussianBlur(cv2.dilate(m['ink'], np.ones((3, 3), np.uint8)), (0, 0), .8) * 1.4, 0, 1)
             on, off = _wall_light(on, g), _wall_light(off, g)
-            deck, edge = gallery(cam, light)
-            rail = railing(cam, light); lean = railing(cam, light, 'lean')
+            deck = gallery(cam, light)
             sh = post_shadows(cam, sd)
-            return np.dstack([on, off, g, deck, rail, sh, edge, lean])
+            deck = np.dstack([deck[..., :3] * (1 - sh[..., None] * (1 - rgb('#c4a8c8')) * .5), deck[..., 3:]])
+            under = _over4(railing(cam, light, 'back'), _over4(deck, A))
+            rail = railing(cam, light, 'front'); lean = railing(cam, light, 'lean')
+            return np.dstack([under, on, off, g, clear, rail, lean])
         F = cached('fore', fore)
-        self.on, self.off, self.glass = F[..., 0:4].copy(), F[..., 4:8].copy(), F[..., 8].copy()
-        self.deck, self.rail, self.shadow, self.edge = F[..., 9:13].copy(), F[..., 13:17].copy(), F[..., 17].copy(), F[..., 18].copy()
-        self.lean = F[..., 19:23].copy()
+        self.under, self.on, self.off = F[..., 0:4].copy(), F[..., 4:8].copy(), F[..., 8:12].copy()
+        self.glass, self.clear = F[..., 12].copy(), F[..., 13].copy()
+        self.rail, self.lean = F[..., 14:18].copy(), F[..., 18:22].copy()
         del F
         self.gl = glitter_set(cam, sd)
-        self.tufts = self._tufts()
-        self.grass = island.Grass(self.tufts, seed=9, pal=[('#6c7458', '#78805c', '#646c58'), ('#959462', '#a2a066', '#8a8c5e'),
-                                                          ('#c6b872', '#d8c97e', '#cbbc72'), ('#efdea0', '#f8ebb8', '#e8d698')], wk=.05, lean=.4)
-        self.gy0 = int(max(0, min(t[1] - t[3] * 1.2 for t in self.tufts))) if self.tufts else H
         self.hdg = _boat_heading()
-        # warm lamp light lying on the deck by the lantern wall
+        # warm lamp light lying on the walkway by the lantern wall
         x, y = grid()
-        lx, ly = lh.lamp_px(cam, AT)
         b = _ring(OAZ + 14, 1.95, ZD)[0]
         (bx, by), _ = cam.project(b)
-        self.spill = (np.exp(-(((x - bx) / 420.) ** 2 + ((y - by) / 160.) ** 2)) * self.deck[..., 3]).astype(f32)
-
-    def _tufts(self):
-        """grass rooted in the floor's joints: along the foot of the rail, the foot of the lantern wall, a few between
-        the flags; never under the otter's feet"""
-        r = np.random.default_rng(13)
-        out = []
-        a1 = np.arange(OAZ - 26, OAZ + 50, 3.3); spots = [(az, 2.79) for az in a1 + r.uniform(-1, 1, len(a1))]
-        a2 = np.arange(OAZ - 10, OAZ + 70, 4.5); spots += [(az, 1.66) for az in a2 + r.uniform(-1.5, 1.5, len(a2))]
-        spots += [(az, 2.22) for az in r.uniform(OAZ - 20, OAZ + 60, 7)]
-        for az, rad in spots:
-            if abs(az - OAZ) < 5 or r.random() < .3: continue
-            P = _ring(az, rad + r.normal(0, .015), ZD)[0]
-            (x, y), z = CAM.project(P)
-            if z < .3 or not (-60 < x < W + 60 and 0 < y < H + 30): continue
-            sc = float(CAM.scale(P))
-            out.append((float(x), float(y), int(r.integers(7, 17)), sc * r.uniform(.10, .26), sc * r.uniform(.03, .07), float(z)))
-        return out
+        self.spill = (np.exp(-(((x - bx) / 420.) ** 2 + ((y - by) / 160.) ** 2)) * (self.under[..., 3] > .5)).astype(f32)
 
     # ---------------------------------------------------------------- per frame
+    def lens_az(self, f):
+        """world azimuth of bull's-eye panel 1: the film's one optic (lamproom.lens_rot, a turn every
+        lighthouse.BEAM_PERIOD s, counter-clockwise from above like lighthouse.beam_az); after the lamp goes out the
+        clockwork runs down over LENS_STOP s, decelerating evenly to rest"""
+        t = f / 24.
+        if t <= self.t_off:
+            return lamproom.lens_rot('s9', f)
+        w = 2 * math.pi / lh.BEAM_PERIOD
+        a = min(t - self.t_off, LENS_STOP)
+        return lamproom.lens_rot('s9', self.t_off * 24.) + w * (a - a * a / (2 * LENS_STOP))
+
     def lampk(self, f):
         """1 lit .. 0 out: the flame shrinks over half a second from the declared moment"""
         q = np.clip((f / 24. - self.t_off) / .55, 0, 1)
@@ -178,7 +196,7 @@ class Shot:
 
     def frame(self, f):
         t = f / 24.
-        # far layer: sky, sea, reef, boat
+        # far layer: sky, sea, the islet far below, boat
         sea = self.sea.copy()
         y0 = int(HZ) - 2
         Y = self.Y[y0:]
@@ -188,25 +206,32 @@ class Shot:
         sea = self._wake(sea, f)
         seam = smooth(HZ - .5, HZ + 1., np.arange(H, dtype=f32))[:, None, None]
         far = self.sky * (1 - seam) + sea * seam
-        far = comp.over(far, self.reef)
+        far = comp.over(far, self.isle)
         far = self._wave(far, f)
         far = self._boat(far, f)
         (zn, dn), (zf, df) = self.cams(f)
         img = self._warp(far, zf, df)
-        # near layer through its own dolly: lantern (lit until the declared moment), floor, shadows, warm spill
+        # near layer through its own dolly: the tower, the walkway and the far railing, the lantern (lit until the
+        # declared moment) with the lens turning inside its glass
         k = self.lampk(f)
         g = self.glass[..., None] * (1 - k)
-        near = _over4(self.on * (1 - g) + self.off * g, self.deck)
+        top = self.on * (1 - g) + self.off * g
+        L, (lx0, ly0) = lh.paint_lens(CAM, 'dawn', k, AT, self.lens_az(f), light=self.light)
+        h_, w_ = L.shape[:2]
+        if h_ > 1:
+            cl = self.clear[ly0:ly0 + h_, lx0:lx0 + w_, None]
+            Lc = L * cl
+            Lc[..., :3] = Lc[..., :3] * .88 + Lc[..., 3:] * rgb(lh.PAL['dawn']['sky']) * .12      # seen through the near glass
+            top[ly0:ly0 + h_, lx0:lx0 + w_] = _over4(Lc, top[ly0:ly0 + h_, lx0:lx0 + w_])
+        near = _over4(top, self.under)
         near = self._warp(near, zn, dn)
         img = comp.over(img, near)
-        img = img * (1 - self._warp(self.shadow, zn, dn)[..., None] * (1 - rgb('#c4a8c8')) * .5)
         lx, ly = self._xf(*self.M['lamp'], f)
         if k > 0:
             fl = k * (1 + .03 * math.sin(f * .9) * (f % 2 == 0))
             img = _glow(img, lx, ly, lh.lamp_radius_px(CAM, AT) * zn, .30 * fl, '#ffc46b')
             img = img + (self._warp(self.glass, zn, dn) * .10 * fl)[..., None] * rgb('#ffb458')
             img = img + (self._warp(self.spill, zn, dn) * .07 * fl)[..., None] * rgb('#ffb458')
-        img = self._grass(img, f)
         # the low rail it leans on goes between its body and its forearms: the otter draws its body,
         # hands the picture back for the rail, then draws the forearms resting on it
         M = self.marks(f)
@@ -229,22 +254,6 @@ class Shot:
         M['lamp'] = P(self.M['lamp'])
         M['back_light'] = dict(self.M['back_light'], at=M['lamp'])
         return M
-
-    def _grass(self, img, f):
-        """the tufts in the wind (on twos), drawn on the floor's plate and carried by the near layer's dolly"""
-        y0 = self.gy0
-        if y0 >= H: return img
-        cv = Canvas(H - y0, W, layer=True, color='#8a8c5e')
-        for (x, y, n, h, sp, z) in self.tufts:          # a little shade where each tuft roots
-            cv.strokes(arcs(np.array([x + sp * .3]), np.array([y - y0 + 1]), np.zeros(1), sp * 2.4, 0., K=3), sp * .35, rgb('#8d7a98'), op=.35, seed=5, shape='round', bristle=.02)
-        t = f / 24.
-        wind = .85 + .35 * math.exp(-((t - 7.5) / 1.4) ** 2)
-        B = self.grass.B.copy(); self.grass.B[:, 1] -= y0
-        self.grass.draw(cv, f, wind=wind)
-        self.grass.B = B
-        L = np.zeros((H, W, 4), f32); L[y0:] = cv.layer()
-        (zn, dn), _ = self.cams(f)
-        return comp.over(img, self._warp(L, zn, dn))
 
     def _glitter(self, sea, f):
         g = self.gl
@@ -326,7 +335,9 @@ class Shot:
         if boat is not None:
             p2 = self._pose(t - 2 / 24.)
             swing = .25 * math.sin(t * 2.1) - 2. * (p['pitch'] - p2['pitch'])
-            img = boat.draw(img, p['x'], p['y'], p['scale'], p['pitch'], .45, lantern_swing=swing, palette='dawn', facing=p['facing'], f=d,
+            X, Y = _boat_path(t)
+            dep = math.atan2(CAM.eye[2], math.hypot(X - CAM.eye[0], Y - CAM.eye[1]))     # seen from high above: the deck shows
+            img = boat.draw(img, p['x'], p['y'], p['scale'], p['pitch'], min(.95, .35 + dep) + p['roll'], lantern_swing=swing, palette='dawn', facing=p['facing'], f=d,
                             fore=p['fore'], lamp=0.0, wet=0.0, cut=True)
         else:
             c = Cel(W, H)
@@ -541,13 +552,26 @@ def gallery(cam, light, seed=5):
     # the slab's outer edge, seen from just above: a band below the rim, lit by the low sun
     c = Cel(W, H)
     az = np.arange(-180, 181, 2.)
+    bv = r.normal(0, .035, 60)                    # the edge is dressed stone: one value per block (8 degrees, ~.4 m)
     for a0, a1 in zip(az[:-1], az[1:]):
         q = np.vstack([_ring([a0, a1], lh.R_DECK, ZD), _ring([a1, a0], lh.R_DECK, ZD - .26)])
         if (cam.cam(q)[..., 2] < .2).any(): continue
         nrm = np.array([math.cos(math.radians(a0 + 1)), math.sin(math.radians(a0 + 1)), 0])
         if (cam.eye - q.mean(0)) @ nrm <= 0: continue
+        v = .3 + .55 * max(0., float(nrm @ Lt)) + bv[int((a0 + 180) // 8) % 60]
+        c.fill(cam.project(q)[0], plants_pick(st, v + r.normal(0, .008)))
+    for a in np.arange(-180, 180, 8.) + 1.:        # the joints between the blocks, a weathered drip under the lip
+        q = np.vstack([_ring([a], lh.R_DECK + .004, ZD - .01), _ring([a], lh.R_DECK + .004, ZD - .25)])
+        nrm = np.array([math.cos(math.radians(a)), math.sin(math.radians(a)), 0])
+        if (cam.cam(q)[..., 2] < .2).any() or (cam.eye - q.mean(0)) @ nrm <= .3: continue
         v = .3 + .55 * max(0., float(nrm @ Lt))
-        c.fill(cam.project(q)[0], plants_pick(st, v + r.normal(0, .02)))
+        c.line(cam.project(q)[0], max(.8, float(cam.scale(q[0])) * .012), plants_pick(st, v - .2), (.1, .1), .3, seed=int(a) + 900, alpha=.6)
+    for a in r.uniform(-180, 180, 40):
+        q = np.vstack([_ring([a], lh.R_DECK + .004, ZD - .02), _ring([a + r.normal(0, .3)], lh.R_DECK + .004, ZD - r.uniform(.12, .25))])
+        nrm = np.array([math.cos(math.radians(a)), math.sin(math.radians(a)), 0])
+        if (cam.cam(q)[..., 2] < .2).any() or (cam.eye - q.mean(0)) @ nrm <= .3: continue
+        c.line(cam.project(q)[0], max(.8, float(cam.scale(q[0])) * r.uniform(.02, .05)), mix(plants_pick(st, .3), rgb(lh.PAL['dawn']['grime']), .5), (.05, .8), .4,
+               seed=int(a * 10) + 1900, alpha=r.uniform(.15, .3))
     for a0, a1 in zip(az[:-1:3], az[3::3]):          # the worn lip catches the sun
         q = _ring(np.linspace(a0, a1, 4), lh.R_DECK, ZD + .005)
         if (cam.cam(q)[..., 2] < .2).any() or r.random() < .2: continue
@@ -555,7 +579,7 @@ def gallery(cam, light, seed=5):
         if (cam.eye - q.mean(0)) @ nrm <= 0: continue
         c.line(cam.project(q)[0], max(1., float(cam.scale(q[1])) * .02), mix(plants_pick(st, .9), rgb('#ffe8c8'), .3), (.2, .2), .3, seed=int(a0) + 500, alpha=.7 * max(0., float(nrm @ Lt)) + .2)
     E = c.layer()
-    return _over4(L, E), E[..., 3]
+    return _over4(L, E)
 
 
 def plants_pick(pal, v):
@@ -563,44 +587,45 @@ def plants_pick(pal, v):
     return plants.pick(pal, np.array([float(np.clip(v, 0, 1))]))[0]
 
 
-def railing(cam, light, part='rest'):
-    """the iron railing: round posts with ball finials and four rails, drawn as steady ink with a sunlit edge.
-    part='lean': only the low rail in front of the otter (drawn under its forearms); 'rest': everything else"""
+def railing(cam, light, part='front'):
+    """the gallery railing of lighthouse.paint_tower, close: NPOST round iron posts and the four rails of lh.Z_RAIL at
+    lh.R_RAIL, in its proportions (posts POST_W, rails RAIL_W, top rail TOP_W), steady ink with a sunlit edge.
+    part='back': the far half (laid under the lantern, which hides what is behind it); 'front': the near half except
+    the low rail in front of the otter; 'lean': that low rail alone (drawn under its forearms)"""
     pal = lh.PAL['dawn']
     iron, hi = rgb(pal['iron']), mix(rgb(pal['iron_hi']), rgb('#ffe2b8'), .35)
+    Lt = light / np.linalg.norm(light)
     c = Cel(W, H)
-    def seg(a, b, wm, col, alpha=1.):
+    def seg(a, b, wm, col, alpha=1., taper=(0, 0)):
         s = cam.clip_seg(a, b)
         if s is None: return
         if np.abs(s).max() > 2e4: return
         w = max(.8, float(cam.scale((a + b) / 2)) * wm)
-        c.line(s, w, col, (0, 0), .04, tremor=.05, alpha=alpha)
-    # rails, far to near
+        c.line(s, w, col, taper, .04, tremor=.05, alpha=alpha)
+    want = lambda az: (not _front(az)) if part == 'back' else _front(az)
+    if part != 'lean':
+        pa = sorted(post_az(), key=lambda az: -np.linalg.norm(_ring(az, lh.R_RAIL, ZD)[0] - cam.eye))
+        for az in pa:
+            if not want(az): continue
+            b = _ring(az, lh.R_RAIL, ZD)[0]; t = _ring(az, lh.R_RAIL, AT[2] + lh.Z_RAIL[-1])[0]
+            seg(b, t, POST_W, iron)
+            lv = np.array([math.cos(math.radians(az)), math.sin(math.radians(az)), 0]) @ Lt
+            if lv > -.2 and part == 'front':
+                side = np.cross(cam.R[2], [0, 0, 1.]); side /= np.linalg.norm(side) + 1e-9
+                sgn = 1 if side @ light > 0 else -1
+                seg(b + side * POST_W * .3 * sgn, t + side * POST_W * .3 * sgn, POST_W * .3, hi, .6)
     for zr in lh.Z_RAIL:
         az = np.arange(-180, 181, 1.5)
         P = _ring(az, lh.R_RAIL, AT[2] + zr)
         dd = np.linalg.norm(P - cam.eye, axis=-1)
-        o = np.argsort(-dd[:-1])
-        for i in o:
-            near_otter = zr == lh.Z_RAIL[1] and abs(((az[i] + .75 - OAZ + 180) % 360) - 180) < 14
+        for i in np.argsort(-dd[:-1]):
+            am = az[i] + .75
+            if not (part == 'lean' or want(am)): continue
+            near_otter = zr == lh.Z_RAIL[1] and abs(((am - OAZ + 180) % 360) - 180) < 14
             if near_otter != (part == 'lean'): continue
-            wm = .035 if zr == lh.Z_RAIL[-1] else .022
-            seg(P[i], P[i + 1], wm, iron)
-            if zr == lh.Z_RAIL[-1]: seg(P[i] + [0, 0, .012], P[i + 1] + [0, 0, .012], .012, hi, .8)
-    for az in (np.arange(-180, 180, 10) + 5 if part != 'lean' else []):
-        b = _ring(az, lh.R_RAIL, ZD)[0]; t = _ring(az, lh.R_RAIL, AT[2] + lh.Z_RAIL[-1] + .06)[0]
-        seg(b, t, .032, iron)
-        lv = np.array([math.cos(math.radians(az)), math.sin(math.radians(az)), 0]) @ (light / np.linalg.norm(light))
-        if lv > -.2:
-            side = np.cross(cam.R[2], [0, 0, 1.]); side /= np.linalg.norm(side) + 1e-9
-            sgn = 1 if side @ light > 0 else -1
-            seg(b + side * .011 * sgn, t + side * .011 * sgn, .009, hi, .7)
-        (x, y), z = cam.project(t)
-        if z > .3 and -50 < x < W + 50 and -50 < y < H + 50:
-            rr = max(1.5, float(cam.scale(t)) * .03)
-            tt = np.linspace(0, 2 * math.pi, 20)
-            c.fill(np.c_[x + rr * np.cos(tt), y + rr * np.sin(tt)], iron)
-            c.fill(np.c_[x + rr * .45 * np.cos(tt) + rr * .3, y + rr * .45 * np.sin(tt) - rr * .3], hi, .8)
+            top = zr == lh.Z_RAIL[-1]
+            seg(P[i], P[i + 1], TOP_W if top else RAIL_W, iron)
+            if top: seg(P[i] + [0, 0, TOP_W * .3], P[i + 1] + [0, 0, TOP_W * .3], TOP_W * .35, hi, .6 if part != 'back' else .35)
     return c.layer()
 
 
@@ -670,10 +695,10 @@ def sky_plate():
     Tf = clouds.tones('#f6dcc8', '#e8c0bc', '#cfa8b8', '#b49cb8')
     for (x, b, w, h, sd) in ((900, HZ + 2, 420, 30, 1), (1250, HZ + 1, 260, 18, 2), (1820, HZ + 2, 360, 26, 3), (2040, HZ + 2, 300, 40, 4)):
         S.bank(x, b, w, h, Tf, '#e8c4c0', seed=sd, tiers=2, levels=2, n=6, pool=.5, lit=.25, soft=1.0, detail=.7)
-    S.bank(1180, 250, 620, 70, Tp, '#e0bcc4', seed=11, profile=clouds.peak(.4, .25, .35, .7, .5, .2), n=7, levels=2, pool=.3, lit=.3, soft=1.4, detail=.6)
-    S.bank(1820, 170, 520, 56, Tp * .98, '#d8b8c4', seed=12, n=6, levels=2, pool=.3, lit=.28, soft=1.4, detail=.6)
+    S.bank(1180, HZ - 150, 620, 70, Tp, '#e0bcc4', seed=11, profile=clouds.peak(.4, .25, .35, .7, .5, .2), n=7, levels=2, pool=.3, lit=.3, soft=1.4, detail=.6)
+    S.bank(1820, HZ - 225, 520, 56, Tp * .98, '#d8b8c4', seed=12, n=6, levels=2, pool=.3, lit=.28, soft=1.4, detail=.6)
     S.strata(HZ - 40, HZ - 8, 18, ['#ffe6c4', '#f6cdb8', '#ffefd6'], seed=13, x=(700, 2048), w=(.05, .2), th=(1.5, 3.5), op=(.35, .7))
-    S.strata(90, 330, 22, ['#f4d0c8', '#e9c6c8', '#fbe0cc'], seed=14, x=(600, 2048), w=(.08, .3), th=(1.5, 4.5), op=(.25, .55), power=1.0)
+    S.strata(30, HZ - 60, 22, ['#f4d0c8', '#e9c6c8', '#fbe0cc'], seed=14, x=(600, 2048), w=(.08, .3), th=(1.5, 4.5), op=(.25, .55), power=1.0)
     return S.paint(5)
 
 
@@ -741,16 +766,3 @@ def glitter_set(cam, sd):
     s = cam.f / z
     return dict(xy=xy.astype(f32), L=np.clip(s * r.uniform(.6, 2.2, n), 2, 46).astype(f32), w=np.clip(s * r.uniform(.06, .14, n), .45, 3.5).astype(f32),
                 ph=r.uniform(0, 1, n).astype(f32), rate=r.uniform(.3, .8, n).astype(f32), b=r.uniform(.55, 1., n).astype(f32))
-
-
-def reef_rocks():
-    """a reef off the tower foot, low in the frame on the sea side"""
-    r = np.random.default_rng(41)
-    P = island.prism
-    kw = dict(rough=.34, inset=.4, flare=.22, dome=.2)
-    out = []
-    for (da, d, rx, ry, z1, k) in ((-22, 40, 3.2, 2.0, 1.1, 12), (-17, 44, 2.4, 1.6, .7, 11), (-27, 43, 1.8, 1.2, .5, 10), (-13, 41, 1.6, 1.0, .4, 10),
-                                  (-20, 37, 1.2, .8, .3, 9), (-30, 39, 1.0, .6, .2, 9), (-24, 47, 1.3, .8, .3, 9)):
-        a = math.radians(YAW + da)
-        out.append(P(CAM.eye[0] + d * math.cos(a), CAM.eye[1] + d * math.sin(a), rx, ry, -.08, z1, r, k=k, **kw))
-    return out

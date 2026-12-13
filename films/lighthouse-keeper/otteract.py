@@ -329,15 +329,17 @@ def act_s2(f, M):
     lip = np.asarray(M.get('hatch_lip', (q[0], q[1])), float)
     L0_, L1_ = lip[0], lip[-1]
     lip_y = lambda xx: L0_[1] + (xx - L0_[0]) * (L1_[1] - L0_[1]) / (L1_[0] - L0_[0])
-    x_c = L0_[0] + .66 * (L1_[0] - L0_[0])                 # climbs up inside the opening, toward its right side
+    lt_ = M.get('ladder_top')
+    # climbs the ladder up the near side of the well, facing us; out over the near lip onto the boards
+    x_c = float(lt_[0][0] + lt_[1][0]) / 2 if lt_ is not None else L0_[0] + .66 * (L1_[0] - L0_[0])
     y_front = lip_y(x_c + 10) + 30.0                        # on the boards just in front of the lip
-    can_floor = np.array([x_c + 62.0, lip_y(x_c + 40) + 24.0])
+    can_floor = np.array([x_c + 30.0 * k, lip_y(x_c + 30.0 * k) + 22.0])
     walk_x0 = x_c + 14.0
     can_state = 'hug'
     if d < T['up'] + 6:
         # ---------------- up the ladder inside the opening, paws over the near lip, out onto the boards
-        yaw = keys(d, [(0, 1.15), (T['knee'], 1.05), (T['up'] + 4, .9)])
-        dep = keys(d, [(0, 140.0), (T['rise'], 108.0), (T['slap'] - 2, 60.0), (T['heave'], 58.0), (T['knee'] - 2, 26.0), (T['knee'], 20.0)],
+        yaw = keys(d, [(0, 1.52), (T['knee'], 1.45), (T['up'] + 4, .9)])
+        dep = keys(d, [(0, 140.0), (T['rise'], 108.0), (T['slap'] - 2, 60.0), (T['heave'], 58.0), (T['knee'] - 4, 44.0), (T['knee'] - 2, 36.0), (T['knee'], 20.0)],
                    e=lambda t: out_(t, 1.6))
         inside = d < T['knee'] + 2
         x = x_c if inside else x_c + 10.0 * seg(d, T['knee'], T['up'])
@@ -350,24 +352,26 @@ def act_s2(f, M):
         elif d < T['slap']:
             # the right paw lifts the can over the lip and sets it on the boards; the left reaches up
             t = seg(d, T['rise'] + 2, T['slap'] - 2)
-            cs = np.array([x_c + 20.0, lip_y(x_c) - 60.0]) * (1 - t) + can_floor * t
+            cs = np.array([x_c + 8.0 * k, lip_y(x_c) - 60.0]) * (1 - t) + can_floor * t
             P['pawR'] = tuple(_reach(P, 'R', _screen_to_body(V0, cs + [0, -4.0 * k], depth_r=5.0)))
             P['pawL'] = (10.0, 70.0, -7.0); P['elbL'] = (0, -1, -1)
             pr = V0.p(P['pawR'])[:2]                               # the can hangs from the paw that really holds it
             can_state = ('air', pr + [0, 4.0 * k]) if t < 1 else 'floor'
         if d >= T['slap'] and inside:
             # both paws over the lip, planted; the body hauls up between them
-            for kk, dx_, r_ in (('L', -18.0, -6.0), ('R', 20.0, 6.0)):
-                tgt = _screen_to_body(V0, np.array([x_c + dx_, lip_y(x_c + dx_) - 3.0]), depth_r=r_)
+            for kk, dx_ in (('L', 12.0 * k), ('R', -12.0 * k)):
+                tgt = _screen_near(V0, np.array([x_c + dx_, lip_y(x_c + dx_) - 3.0]), _shoulder(P, -1 if kk == 'L' else 1) + [8.0, -6.0, 0])
                 P['paw' + kk] = tuple(_reach(P, kk, tgt))
             P['elbL'] = (0, .6, -1); P['elbR'] = (0, .6, 1)
-            P = lean(P, keys(d, [(T['slap'], .08), (T['heave'] + 4, .34), (T['knee'], .28)]))
-            for kk, dx_, r_ in (('L', -18.0, -6.0), ('R', 20.0, 6.0)):      # keep the paws on the lip after the lean
-                tgt = _screen_to_body(V0, np.array([x_c + dx_, lip_y(x_c + dx_) - 3.0]), depth_r=r_)
+            P = lean(P, keys(d, [(T['slap'], .08), (T['heave'] + 4, .34), (T['knee'] - 2, .48), (T['knee'], .30)]))
+            for kk, dx_ in (('L', 12.0 * k), ('R', -12.0 * k)):            # keep the paws on the lip after the lean
+                tgt = _screen_near(V0, np.array([x_c + dx_, lip_y(x_c + dx_) - 3.0]), _shoulder(P, -1 if kk == 'L' else 1) + [8.0, -6.0, 0])
                 P['paw' + kk] = tuple(_reach(P, kk, tgt))
+            pts['paw'] = V0.p(P['pawR'])[:2] + [0, 3.0]               # the paw on the edge of the hole
             can_state = 'floor'
             if d >= T['knee'] - 2:
-                fb = _screen_to_body(V0, np.array([x_c + 14.0, lip_y(x_c + 14.0) - 2.0]), depth_r=8.5)
+                # a hind foot comes up over the lip onto the boards
+                fb = _screen_near(V0, np.array([x_c - 5.0 * k, lip_y(x_c - 5.0 * k) + 4.0]), np.asarray(O.STAND['footR'], float) + [6.0, 10.0, 0])
                 t = seg(d, T['knee'] - 2, T['knee'] + 2)
                 P['footR'] = tuple(np.asarray(O.STAND['footR']) * (1 - t) + fb * t)
         elif not inside:
@@ -533,6 +537,14 @@ def _screen_to_body(V, p, depth_r=0.0):
     rhs = p - V.o[:2] - V.M[:2, 2] * V.k * depth_r
     fu = np.linalg.solve(A, rhs)
     return np.array([fu[0], fu[1], depth_r])
+
+
+def _screen_near(V, p, ref):
+    """the body-space point nearest ref that projects to screen p (works at any yaw)"""
+    A = V.M[:2, :3] * V.k
+    ref = np.asarray(ref, float)
+    r = np.asarray(p, float) - V.o[:2] - A @ ref
+    return ref + A.T @ np.linalg.solve(A @ A.T, r)
 
 
 def _pour_pose(t, toe=0.0):
@@ -786,6 +798,26 @@ def _reach(P, key, target, V=None):
     return pw
 
 
+def _sill(M):
+    """the window ledge top in frame px: front and back lines (from the set: M['sill_top'] or lamproom)"""
+    sm = M.get('sill_top')
+    if sm is None:
+        try:
+            import lamproom as LR
+            sm = LR.sill_marks('s7')
+        except Exception:
+            sx, sy = M['sill']
+            sm = dict(front=((sx - 40.0, sy), (sx + 240.0, sy)), back=((sx - 90.0, sy), (sx + 210.0, sy)))
+    return sm
+
+
+def _sill_y(sm, x):
+    """ledge-top y at screen x: halfway between the front and back lines (the feet stand mid-ledge)"""
+    (a0, a1), (b0, b1) = sm['front'], sm['back']
+    yf = np.interp(x, [a0[0], a1[0]], [a0[1], a1[1]]); yb = np.interp(x, [b0[0], b1[0]], [b0[1], b1[1]])
+    return float((yf + yb) / 2.0)
+
+
 def act_s7(f, M):
     k = M['scale'] / CROWN
     d = tw(f)
@@ -805,54 +837,105 @@ def act_s7(f, M):
     yaw = math.pi
     md = np.array([1.0, -.55]); md /= np.hypot(*md)            # the match points up and forward
     if d < T['jump']:
-        # ---------------- on the sill: its back and both paws against the casement, feet braced
-        facing = None
-        push = keys(d, [(0, .15), (8, .5), (12, .3), (16, .32), (26, .8), (30, .7), (T['shut'], 1.0), (T['latch'] + 6, 1.0)])
-        strain = 1.0 if d < T['shut'] else 1 - seg(d, T['shut'] + 2, T['latch'] + 6)
-        E, _ = _casement_edge(M, f, push)
-        # back against it: leaning back on a hard diagonal, feet dug in out in front, both paws reaching
-        # back flat on the casement edge, face to us, straining
-        yaw = .95                                              # three-quarters toward us, its back to the window
-        facing = None
-        P = lean(P, -.56 * strain - .05)
-        P['shrugL'] = P['shrugR'] = 4.0 * strain
+        # ---------------- standing on the window ledge.  0-30: its back to the open casement, braced, it
+        # shoulders the sash home against the wind a shuffle at a time (a gust gains some back); 28-33 it
+        # turns to the window, one paw flat on the sash, the other turns the latch (30-36); then it turns
+        # to the room, walks along the ledge and crouches to jump (48).
+        sm = _sill(M)
+        ly = lambda xx: _sill_y(sm, xx)
+        cs = M['casement'](f) if callable(M.get('casement')) else {}
+        E, _ = _casement_edge(M, f, 1.0)
+        latch_p = np.asarray(cs.get('latch', E + [-12.0, 25.0]), float)
+        x_go = sx + 40.0                                          # where it jumps from
+        turn1 = seg(d, 30, 34)                                    # back to the sash -> face the window
+        turn2 = seg(d, 38, 42)                                    # face the window -> the room
+        strain = 1.0 - .6 * turn1
+        yaw = .28 + 2.42 * turn1 - 2.70 * turn2
+        LB = .50                                                  # how hard it leans back into the sash
+        P = lean(P, -LB * strain * (1 - turn1) - .05)
+        P['shrugL'] = P['shrugR'] = 4.0 * strain * (1 - turn2)
         P['elbL'] = (-.2, .6, -1); P['elbR'] = (-.2, .6, 1)
-        y = sy
-        Vz = O.View(0.0, y, k, yaw=yaw, tilt=.08)
-        hb = 4.0
-        for _ in range(3):                                     # the point of the back level with the edge
-            back = np.asarray(P['chest'], float) + np.array([-P['rc'] * .95, hb, 0.0])
-            Sb = Vz.p(back)[:2]
-            hb = float(np.clip(hb + (Sb[1] - E[1]) / k, -6.0, 14.0))
-        back = np.asarray(P['chest'], float) + np.array([-P['rc'] * .95, hb, 0.0])
-        Sb = Vz.p(back)[:2]
-        x = float(E[0] - Sb[0])
+
+        def back_x(ff):
+            """root x that puts the point of its back on the casement edge at frame ff (before the turn)"""
+            Ef, _ = _casement_edge(M, ff, 1.0)
+            Q = lean(O.pose(), -LB - .05)
+            hb, xx = 4.0, float(Ef[0]) + 40.0
+            for _ in range(4):
+                Vz = O.View(xx, ly(xx), k, yaw=.28, tilt=.08)
+                bk = np.asarray(Q['chest'], float) + np.array([-Q['rc'] * .95, hb, 0.0])
+                Sb = Vz.p(bk)[:2]
+                hb = float(np.clip(hb + (Sb[1] - Ef[1]) / k, -6.0, 18.0))
+                xx += float(Ef[0] - Sb[0])
+            return xx, hb
+        x_push, hb = back_x(min(f, 30))
+        x_latch = float(latch_p[0]) + 21.0 * k                    # chest a forearm's reach right of the latch
+        x_l = x_push * (1 - turn1) + x_latch * turn1
+        walk = seg(d, 39, 46)
+        x = x_l * (1 - walk) + x_go * walk
+        y = ly(x)
         V0 = O.View(x, y, k, yaw=yaw, tilt=.08)
-        E0, _ = _casement_edge(M, 0, .15)
-        moved = max(0.0, (E0[0] - E[0]) / k)
-        W_ = _walk(-moved / 16.0, step=8.0, lift=2.5)
-        P['footL'] = (W_['footL'][0] + 16.0 * strain, W_['footL'][1], -9.0); P['footR'] = (W_['footR'][0] + 22.0 * strain, W_['footR'][1] + 1.0 * strain, 9.0)
-        P['fpL'] = .45 * strain; P['fpR'] = .6 * strain
-        tR = _screen_to_body(V0, E + [-7.0 * k, -2.0 * k], depth_r=12.0)     # near paw out along the panel, flat
-        tL = _screen_to_body(V0, E + [0, 5.0 * k], depth_r=-7.0)
-        if d >= T['shut']:
-            # the latch: the near paw comes down the edge and presses it home
-            l_ = seg(d, T['shut'], T['latch'])
-            tR = _screen_to_body(V0, E + [(-7.0 + 4.0 * l_) * k, (-2.0 + 3.0 * l_) * k], depth_r=12.0)
-        P['elbR'] = (-.5, -.6, .4)
-        P['pawR'] = tuple(_reach(P, 'R', tR)); P['pawL'] = tuple(_reach(P, 'L', tL))
+        # feet: planted on the ledge top, a shuffle step each, braced out ahead of the body while pushing
+        def plant(side):
+            ph0 = 0 if side < 0 else 3
+            if d < 30:
+                q = (d - ph0) // 6; p_ = q * 6 + ph0                    # this foot's last plant frame
+                lift_t = (d - p_) / 3.0 if d - p_ < 3 else 1.0
+                off = (13.0 if side < 0 else 19.0) * k
+                x_new = back_x(min(p_ + 6, 30))[0] + off
+                x_old = back_x(max(p_, 0))[0] + off if p_ >= 0 else x_new
+                xf = x_old * (1 - lift_t) + x_new * lift_t if d >= 2 else x_new
+                lf = 3.0 * math.sin(math.pi * lift_t) if (d >= 2 and lift_t < 1) else 0.0
+            else:
+                off = (13.0 if side < 0 else 19.0) * k * (1 - turn1) + (side * 3.0 * k) * turn1
+                xf = x + off * (1 - walk)
+                st = (walk * 3.0 + (0 if side < 0 else .5)) % 1.0
+                lf = 3.0 * math.sin(math.pi * st) if 0 < walk < 1 else 0.0
+                xf = xf + (side * 2.0 * k) * walk
+            bp = _screen_to_body(V0, np.array([xf, ly(xf)]), depth_r=side * 8.5)
+            return (float(bp[0]), float(bp[1]) + 3.0 + lf, side * 8.5)
+        P['footL'] = plant(-1); P['footR'] = plant(1)
+        P['fpL'] = .35 * strain * (1 - turn1); P['fpR'] = .45 * strain * (1 - turn1)
+        back = np.asarray(P['chest'], float) + np.array([-P['rc'] * .95, hb, 0.0])
+        if d < 30:
+            # both paws reaching back flat on the panel either side of its back; the near one slides
+            # onto the free edge (26-30) to hold it while it turns
+            on = seg(d, 26, 30)
+            tR = _screen_to_body(V0, E + np.array([-3.0, 14.0]) * k * (1 - on) + np.array([.5, 1.0]) * k * on, depth_r=10.0 * (1 - on) + 2.0 * on)
+            tL = _screen_to_body(V0, E + [-4.0 * k, -12.0 * k], depth_r=-8.0)
+            P['elbR'] = (-.5, -.6, .4)
+            P['pawR'] = tuple(_reach(P, 'R', tR)); P['pawL'] = tuple(_reach(P, 'L', tL))
+            pts['push'] = V0.p(back)[:2]
+        else:
+            # turning to face the window: the near paw stays flat on the sash at the edge, the other comes
+            # round onto the latch lever and turns it down (30-36); then both come away (38-42)
+            hold = 1 - turn2
+            tR = _screen_near(V0, E + [.5 * k, 1.0 * k], _shoulder(P, 1) + [6.0, 0, 0])
+            lt = seg(d, 30, 33)
+            tL = _screen_near(V0, latch_p * lt + (E + [8.0 * k, 10.0 * k]) * (1 - lt), _shoulder(P, -1) + [8.0, -2.0, 0])
+            rest = np.array([9.0, 40.0, 0.0])
+            P['elbL'] = (.2, -.5, -1); P['elbR'] = (-.3, -.4, 1)
+            pl = np.asarray(_reach(P, 'L', tL), float); pr = np.asarray(_reach(P, 'R', tR), float)
+            P['pawL'] = tuple(pl * hold + (rest + [0, 0, -6]) * (1 - hold))
+            P['pawR'] = tuple(pr * hold + (rest + [0, 0, 6]) * (1 - hold))
+            if d < T['shut'] + 2:
+                pts['push'] = V0.p(P['pawR'])[:2]
+                if d >= 34: pts['latch'] = V0.p(P['pawL'])[:2]
+        if d >= 44:
+            P = shift(P, du=-4.0 * seg(d, 44, 47))                 # crouch before the jump
+        P['hyaw'] = (-.1 * strain) * (1 - turn1); P['hpitch'] = -.14 * strain * (1 - turn1) + .08 * turn1 * (1 - turn2)   # chin down against the lean, pushing
+        P['hroll'] = .12 * strain * (1 - turn1)
+        P['squint'] = .7 * strain * (1 - turn1); P['ears'] = .9 * strain * (1 - turn1) + .3
         P['mouth'] = 0.0; P['smile'] = 0.0
-        P['hyaw'] = -.25 * strain; P['hpitch'] = .1 * strain; P['hroll'] = .12 * strain
-        P['squint'] = .7 * strain; P['ears'] = .9 * strain
-        P['mouth'] = 0.0
-        P['tail'] = tail_curve(ang=-.15 + .35 * strain, curl=.05)
-        P['scarf'] = (-2.5 * strain - .3, 1.2 * math.sin(d / 2.0) * strain)
-        if d < T['latch'] + 4: pts['push'] = V0.p(back)[:2]          # its back is what bears on the edge
-        if d >= T['shut']: P['blink'] = blink_at(d, [T['latch'] + 2], 2, 2, 2)
+        P['tail'] = tail_curve(ang=-.95 * (1 - turn2) - .3 * turn2, curl=.25, ln=36)   # down along the ledge, clear of the glass
+        P['scarf'] = (-2.5 * strain - .3, 1.2 * math.sin(d / 2.0) * strain)    # the wind off the gap
+        if d >= T['shut']: P['blink'] = blink_at(d, [T['shut'] + 1], 2, 2, 2)
+        pts['foot'] = (V0.p(P['footL'])[:2] + V0.p(P['footR'])[:2]) / 2.0 + [0, 2.6 * k]
+        facing = 'right' if 0 < walk < 1 else None
         x_ledge = x
     elif d < T['hop']:
         # ---------------- jump down, dash behind the hatch to the lamp
-        x_start = sx + 95.0
+        x_start = sx + 40.0
         V0 = None
         x_land = sx + 150.0
         x_run1 = stx - 110.0
@@ -960,7 +1043,7 @@ def act_s7(f, M):
     # light: storm (cold, dark) until the match; the match warms the face; then the lamp
     Ls = M['light']; Lw = M.get('lamp_light', dict(dir=(.6, -.8), color='#ffb458', amt=.9))
     if d < T['strike']:
-        env = O.Env(Ls, amb='#141a2a', dark=.55, rim=1.3, glint='#e8f0ff')
+        env = O.Env(Ls, amb='#222a44', dark=.38, rim=1.5, glint='#e8f0ff', rim2=1.3, rim2col='#a8bce8')
     elif d < T['catch']:
         env = O.Env(dict(dir=(.9, .2), color='#ffb070', amt=.75), amb='#1a1a2e', dark=.25, rim=1.2)
     else:
@@ -999,12 +1082,15 @@ def act_s9(f, M):
     x = float(M['x0'] + M['x1']) / 2 if 'x0' in M else float(rail[len(rail) // 2][0])
     ry = _rail_y(rail, x)
     feet = float(M['deck']) if 'deck' in M else float(M['ground'])
-    wv0 = seg(tw(f), 88, 94) * (1 - seg(tw(f), 128, 136))
+    # the wave (about 2.2 s): a dip to wind up (82-88), the paw flies up past its mark (88-96), four
+    # swings (96-148), then it drops back onto the bar and the body settles after it (148-164)
+    W0, W1, W2, W3 = 82, 88, 148, 158
+    wv0 = seg(tw(f), W1 - 2, W1 + 6) * (1 - seg(tw(f), W2 + 2, W3 + 2))
     yaw = .42 + .75 * wv0                                    # turns toward the boat (and us) to wave
     V0 = O.View(x, feet, k, yaw=yaw, tilt=.10)
     P = O.pose()
     P = lean(P, .16)
-    lift = keys(d, [(0, 0.0), (h1 + 2, 0.0), (h1 + 8, 1.0), (140, 1.0), (152, .35)])
+    lift = keys(d, [(0, 0.0), (h1 + 2, 0.0), (h1 + 8, 1.0), (156, 1.0), (168, .35)])
     br = .5 * math.sin(2 * math.pi * f / 60.0)
     P = shift(P, du=br * .4, names=('chest', 'neck', 'head'))
     # head: resting on the forearms, then up at the horn
@@ -1015,38 +1101,58 @@ def act_s9(f, M):
     bar = _screen_to_body(V0, np.array([x + 2.0 * k, ry - .55 * rw]), depth_r=0.0)
     P['pawL'] = (bar[0] + 9.0, bar[1] - 1.0, -5.0); P['pawR'] = (bar[0] + 9.0, bar[1] + .5, 5.0)
     P['elbL'] = (-.3, -1, -.6); P['elbR'] = (-.3, -1, .6)
-    wv = seg(d, 88, 94) * (1 - seg(d, 128, 136))
+    ant = seg(d, W0, W1 - 2) * (1 - seg(d, W1, W1 + 4))          # wind-up: the shoulder drops, the paw tucks in
+    wv = seg(d, W1, W1 + 8) * (1 - seg(d, W2, W3))
+    settle = seg(d, W3 - 2, W3 + 2) * (1 - seg(d, W3 + 2, W3 + 8))  # landing back on the bar: a small sag
+    if ant > 0 and wv <= 0:
+        P['pawR'] = (P['pawR'][0] - 5.0 * ant, P['pawR'][1] - 2.0 * ant, P['pawR'][2] + 1.0 * ant)
+        P = shift(P, du=-1.5 * ant, names=('chest', 'neck', 'head'))
+        P['hroll'] = .06 * ant
+    if settle > 0:
+        P = shift(P, du=-1.2 * settle, names=('chest', 'neck', 'head'))
     if wv > 0:
-        # a clear wave: three swings between 94 and 128
-        sw = math.sin((d - 94) / 11.0 * 2 * math.pi) if d >= 94 else 0.0
+        amp = seg(d, W1 + 6, W1 + 12) * (1 - seg(d, W2 - 8, W2 + 2))
+        sw = math.sin((d - (W1 + 8)) / 13.0 * 2 * math.pi) * amp if d >= W1 + 8 else 0.0
+        over = seg(d, W1 + 3, W1 + 7) * (1 - seg(d, W1 + 7, W1 + 12))     # overshoot at the top of the throw
+        fall = seg(d, W2, W3)
         keepL = P['pawL']
         P = stretch(P, 4.0 * wv)
         P['pawL'] = (keepL[0], keepL[1] - 2.0 * wv, keepL[2])   # the other forearm stays on the bar
         P['shrugR'] = 6.0 * wv
         # the paw goes up out to the side, clear of the head, and swings side to side
-        up_ = _shoulder(P, 1) + np.array([1.0, 22.0 + 2.0 * abs(sw), 14.0 + 6.0 * sw])
+        # the upper arm goes out and up to the side; the forearm swings about the elbow like a wiper
+        shR = _shoulder(P, 1)
+        ua = np.array([.25, .42 + .25 * over, 1.0]); ua /= np.linalg.norm(ua)
+        th = .42 + .72 * sw - .35 * over
+        fa = np.array([.18, math.cos(th), math.sin(th)]); fa /= np.linalg.norm(fa)
+        up_ = shR + O.ARM1 * ua + .96 * O.ARM2 * fa + np.array([2.0 * fall, -4.0 * fall, -3.0 * fall])
         P['pawR'] = tuple(np.array(P['pawR'], float) * (1 - wv) + up_ * wv)
         P['hroll'] = -.10 * wv - .05 * sw * wv                    # the head leans away from the arm, rocks with it
-        P['scarf'] = (.6 * sw * wv, -.6 + .8 * abs(sw) * wv)
         P['elbR'] = (.2, -.3, 1)
-        P['mouth'] = .35 if h2 + 4 <= d < 110 else 0.0
+        P['mouth'] = .35 if h2 + 4 <= d < 112 else 0.0
+    # the scarf ends lag the arm: they follow the swing a beat late and keep swaying after it stops
+    lag = d - 3
+    tr = seg(lag, W1 + 8, W1 + 14) * (1 - seg(lag, W3, W3 + 14))
+    sc = math.sin((lag - (W1 + 8)) / 13.0 * 2 * math.pi) * tr
+    P['footL'] = (2.0, 2.8, -8.5); P['footR'] = (4.0, 2.8, 8.5)
     P['footL'] = (2.0, 2.8, -8.5); P['footR'] = (4.0, 2.8, 8.5)
     curl = keys(d, [(0, .2), (210, .2), (228, .7), (246, .45), (264, .8)])
     P['tail'] = tail_curve(ang=-.25, curl=.15 + .35 * curl, ln=40)
-    P['ears'] = keys(d, [(0, .45), (h1, .45), (h1 + 2, 0.0), (150, 0.0), (160, .3), (216, .3), (218, 0.0), (224, .3)])
-    P['squint'] = keys(d, [(0, .45), (h1, .45), (h1 + 2, 0.0), (140, 0.0), (170, .4), (190, .8)])
-    P['blink'] = keys(d, [(0, .5), (h1, .5), (h1 + 2, 0.0)]) if d < h1 + 2 else blink_at(d, [112, 176], 2, 3, 3)
+    P['ears'] = keys(d, [(0, .45), (h1, .45), (h1 + 2, 0.0), (162, 0.0), (172, .3), (216, .3), (218, 0.0), (224, .3)])
+    P['squint'] = keys(d, [(0, .45), (h1, .45), (h1 + 2, 0.0), (156, 0.0), (176, .4), (192, .8)])
+    P['blink'] = keys(d, [(0, .5), (h1, .5), (h1 + 2, 0.0)]) if d < h1 + 2 else blink_at(d, [114, 180], 2, 3, 3)
     P['smile'] = keys(d, [(96, 0.0), (104, 1.0)])
-    P['look'] = keys(d, [(0, (0.0, -.3)), (h2, (0.0, -.3)), (h2 + 4, (-.3, -.7)), (140, (-.3, -.7)), (160, (.7, .3))])
+    P['look'] = keys(d, [(0, (0.0, -.3)), (h2, (0.0, -.3)), (h2 + 4, (-.3, -.7)), (156, (-.3, -.7)), (172, (.7, .3))])
     P['wet'] = keys(d, [(0, 1.0), (312, .6)], e=lambda t: t)
     P['wph'] = .5 * (d // 8)
-    P['scarf'] = (.3, -.6)
+    P['scarf'] = (.3 + .6 * sc, -.6 + .5 * abs(sc))
     env = O.Env(M['light'], amb='#8d7a98', rim=1.2, thr=.02)
     # the set draws the bar over the otter, so the body needs no clip of its own
     p = Perf(x, feet, k, yaw, P, tilt=.10, env=env)
     # contact: the near forearm where it crosses the bar
-    sh = _shoulder(P, 1)
-    el, pw = O.ik2(sh, np.asarray(P['pawR'] if wv <= 0 else P['pawL'], float), O.ARM1, O.ARM2, P['elbR'] if wv <= 0 else P['elbL'])
+    side = 1 if wv <= 0 else -1                              # while the near paw waves, the far forearm holds the bar
+    sh = _shoulder(P, side)
+    el, pw = O.ik2(sh, np.asarray(P['pawR'] if side > 0 else P['pawL'], float), O.ARM1, O.ARM2, P['elbR'] if side > 0 else P['elbL'])
     a2, b2 = V0.p(el)[:2], V0.p(pw)[:2]
     best = min((a2 * (1 - t) + b2 * t for t in np.linspace(0, 1, 21)), key=lambda q: _dpoly(q, rail))
     p.points = {'elbow': best}

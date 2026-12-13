@@ -13,6 +13,9 @@ VER = 'v6'
 EYE0 = np.array([0., 0., 4.0])
 TGT = np.array([8., 120., 13.])
 FOC = 1250.
+GLASS = .6                  # the near faces glow a little green through, not a cyan sheet
+LACE = 2.5                  # after the crash the near water is laced with the spent foam
+G_LATE = .92                # sea gain the swell settles to after the crash
 PUSH = .8                  # metres of dolly over the shot
 ISLAND = (52., 150., 0.)    # island foot (world); the tower stands on its top
 ISLE_TOP = 7.5
@@ -279,6 +282,13 @@ class Shot:
         k = f - e
         return {0: 1.0, 1: .55, 2: .95, 3: .4, 4: .18, 5: .06}.get(k, 0.)
 
+    def gain(self, t):
+        """the sea builds toward the crash, then settles: after the crash the swell eases back so the nearest
+        crest never stands up in front of the lens (it hid the whole sea behind one smooth face)"""
+        g = .82 + .30 * float(ease(min(t, 6.0) / 7.0))
+        if t > 6.0: g = g + (G_LATE - g) * float(ease(min(1., (t - 6.0) / 2.0)))
+        return g
+
     def big_wave(self, t):
         """the set wave that builds and breaks on the rock: amplitude keys (s, m), with a lean that steepens it"""
         T = self.t_crash
@@ -308,8 +318,7 @@ class Shot:
             if fl > .3:
                 img = ST.draw_bolt(img, self.bolt, amt=min(1, fl * 1.1))
         # sea
-        self.sea.A = self.sea.A  # gain applied through amplitude scale below
-        gain = .82 + .30 * ease(t / 7.0)
+        gain = self.gain(t)
         A0 = self.sea.A.copy(); self.sea.A = A0 * gain
         rg = [self.big_wave(t)]
         G = self.sea.render(cam, t, ridges=rg, h=H // 2, w=W // 2)
@@ -318,7 +327,7 @@ class Shot:
         dirs = ST.beam_dirs(az)
         bs = SEA.beam_on_surface(G, lamp, dirs, half=.06, reach=300., amt=.8)
         sc, Ms, info = self.sea.paint(G, cam, t, PAL, light=(-.5, .4, .75), flash=fl * .9, beam=bs, fog_col='#5c6474', fog_k=(.0045, .85),
-                                       lip=1.0, glass=1.0, caps=(60., .5))
+                                       lip=1.0, glass=GLASS, caps=(60., .5), streak=1.0 + LACE * float(ease(np.clip((t - self.t_crash - .3) / 1.2, 0, 1))))
         self.sea.A = A0
         zfull = cv2.resize(G['z'], (W, H), interpolation=cv2.INTER_NEAREST)
         img = img * (1 - Ms[..., None]) + sc * Ms[..., None]

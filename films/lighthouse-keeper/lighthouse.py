@@ -322,7 +322,7 @@ def _box(cam, at, house):
     return x0, y0, x1, y1
 
 
-def paint_tower(cam, palette='night', lamp=1.0, at=(0, 0, 0), light=None, seed=7, house=True, rail='all', masks=False, gouache=True, top_only=False):
+def paint_tower(cam, palette='night', lamp=1.0, at=(0, 0, 0), light=None, seed=7, house=True, rail='all', masks=False, gouache=True, top_only=False, lens=True):
     pal = PAL[palette] if isinstance(palette, str) else palette
     if light is None:
         light = -cam.R[0] * .55 + (-cam.R[1]) * .55 - cam.R[2] * .25
@@ -333,6 +333,7 @@ def paint_tower(cam, palette='night', lamp=1.0, at=(0, 0, 0), light=None, seed=7
         return (out, dict(glass=np.zeros((cam.h, cam.w), f32), lamp=lamp_px(cam, at), r=lamp_radius_px(cam, at), box=None)) if masks else out
     p = _P(cam, at, pal, light, seed, box)
     p.top_only = top_only
+    p.lens_on = lens
     if top_only: p.pxm = float(cam.scale(p.A + (0, 0, Z_LAMP)))
     hp = np.asarray(at, float) + (HOUSE_AT[0], HOUSE_AT[1], 0)
     house_front = house and np.linalg.norm(cam.eye[:2] - hp[:2]) < np.linalg.norm(cam.eye[:2] - p.A[:2])
@@ -358,7 +359,9 @@ def paint_tower(cam, palette='night', lamp=1.0, at=(0, 0, 0), light=None, seed=7
     if not masks: return out
     gm = np.zeros((cam.h, cam.w), f32)
     gm[Y0:Y1, X0:X1] = p.glass[Y0 - y0:Y1 - y0, X0 - x0:X1 - x0]
-    return out, dict(glass=gm, lamp=lamp_px(cam, at), r=lamp_radius_px(cam, at), box=(X0, Y0, X1, Y1))
+    im = np.zeros((cam.h, cam.w), f32)
+    im[Y0:Y1, X0:X1] = p.ink[Y0 - y0:Y1 - y0, X0 - x0:X1 - x0]
+    return out, dict(glass=gm, ink=im, lamp=lamp_px(cam, at), r=lamp_radius_px(cam, at), box=(X0, Y0, X1, Y1))
 
 
 # ------------------------------------------------------------------ the tower
@@ -481,14 +484,18 @@ def _close_finish(p, col, a):
     ylim = np.interp(np.arange(w), rg[o, 0], rg[o, 1], left=-1, right=-1)
     g = g * (np.arange(h)[:, None] < ylim[None]) * (ylim[None] > 0)
     g = cv2.erode(g, np.ones((9, 9), np.uint8))
-    n = int(g.sum() / 3200)
+    calm = getattr(p, 'top_only', False)      # seen close in clear weather: fewer, broader, softer sweeps (never rain)
+    n = int(g.sum() / (12000 if calm else 3200))
     if n > 5:
         x, y = scatter_mask(g, n, r)
         sky = rgb(pal['sky']); hi = mix(sky, rgb('#ffffff'), .45)
         c = np.where((r.random((n, 1)) < .25), hi, mix(sky, rgb(pal['glass']), r.uniform(0, .5, (n, 1)).astype(f32)))
         an = np.full(n, -1.05) + r.normal(0, .08, n)
         L = p.pxm * r.uniform(.15, .55, n)
-        cv.strokes(arcs(x, y, an, L * 1.6, r.normal(0, .1, n)), p.pxm * r.uniform(.02, .06, n), np.clip(c, 0, 1), op=r.uniform(.04, .13, n), dry=r.uniform(.6, 1.3, n), seed=5, shape='flat', bristle=.06)
+        if calm:
+            cv.strokes(arcs(x, y, an + .35, L * .7, r.normal(0, .1, n)), p.pxm * r.uniform(.06, .12, n), np.clip(c, 0, 1), op=r.uniform(.03, .07, n), dry=r.uniform(.3, .7, n), seed=5, shape='flat', bristle=.04)
+        else:
+            cv.strokes(arcs(x, y, an, L * 1.6, r.normal(0, .1, n)), p.pxm * r.uniform(.02, .06, n), np.clip(c, 0, 1), op=r.uniform(.04, .13, n), dry=r.uniform(.6, 1.3, n), seed=5, shape='flat', bristle=.06)
     d = (p.domem > .6).astype(f32) * (p.ink < .05)
     n = int(d.sum() / 160)
     if n > 5 and hasattr(p, 'dome_top'):
@@ -629,7 +636,7 @@ def _lantern(p, lamp):
         for gg in np.linspace(1, 0, 14):
             rr = rp * (.3 + 1.6 * (1 - gg))
             c.fill(np.c_[cx + rr * np.cos(t), cy + rr * .95 * np.sin(t)], mix(warm, rgb('#fff0c8'), gg ** 2), (.07 + .07 * gg) * lamp * pal.get('bloom', 1.) ** (1 - gg * .5))
-    _lens(p, lamp)
+    if getattr(p, 'lens_on', True): _lens(p, lamp)
     c.unclip()
     # near panes: reflections, mullions, glazing bar
     for k in range(NSIDE):
@@ -646,7 +653,7 @@ def _lantern(p, lamp):
         if r.random() < .5:      # a diagonal glint
             u = r.uniform(.2, .6)
             g0 = p.T(a0c + (a1c - a0c) * u, Z_LWALL + .2, R_GLASS + .01); g1 = p.T(a0c + (a1c - a0c) * (u + .25), Z_GLASS - .3, R_GLASS + .01)
-            p.line([g0, g1], max(.6, p.pxm * .05), mix(rgb(pal['sky']), rgb('#ffffff'), .4), .14 + .2 * refl)
+            p.line([g0, g1], max(.6, p.pxm * .05), mix(rgb(pal['sky']), rgb('#ffffff'), .4), (.14 + .2 * refl) * (.35 if p.top_only else 1.))
     for k in range(NSIDE):
         a = -math.pi + 2 * math.pi * k / NSIDE
         if abs(a) > lim: continue
@@ -736,6 +743,141 @@ def _lens(p, lamp):
         P = np.array([p.T(e_, z, .6 if belt[0] <= z <= belt[1] else max(.3, .6 - .55 * abs(z - Z_LAMP) / (ztop - Z_LAMP)) + .01) for z in np.linspace(zbot, ztop, 9)])
         p.line(P, max(.6, p.pxm * .02), brass * (.8 + .4 * k), .95, (0, 0), ink=True)
     for z in belt:
+        p.line(p.ring(z, .61, 24, p.vis(.61)), max(.7, p.pxm * .026), brass * (.8 + .4 * k), .95, (0, 0), ink=True)
+    cap = np.vstack([p.ring(ztop, .28, 16, p.vis(.28)), p.ring(ztop + .1, .12, 16, p.vis(.12))[::-1]])
+    c.fill(cap, brass * (.7 + .3 * k), .95)
+    q = np.vstack([p.ring(zbot, .3, 12, p.vis(.3)), p.ring(zbot - .1, .12, 12, p.vis(.12)), p.ring(Z_LWALL - .1, .12, 12, p.vis(.12))[::-1]])
+    c.fill(q, brass * (.6 + .3 * k), .95)
+
+
+# ------------------------------------------------------------------ the turning optic (seen close)
+def _lens_profile():
+    """the lens drum, bottom to top: [(z0, z1, radius)], the belt (bull's-eye) in the middle"""
+    belt = (Z_LAMP - .24, Z_LAMP + .24)
+    up = [(.58, .10), (.54, .10), (.49, .10), (.43, .09), (.36, .09), (.28, .08)]
+    dn = [(.57, .10), (.52, .10), (.45, .09), (.37, .08)]
+    out = [(belt[0], belt[1], .6)]
+    z = belt[1]
+    for R_, h in up:
+        out.append((z, z + h, R_)); z += h
+    z = belt[0]
+    for R_, h in dn:
+        out.insert(0, (z - h, z, R_)); z -= h
+    return out
+
+
+def paint_lens(cam, palette='dawn', lamp=1.0, at=(0, 0, 0), az=0.0, light=None, seed=311):
+    """the Fresnel optic alone, turned to world azimuth `az` (rad; beam 1 = the axis of bull's-eye panel 1, beam 2 =
+    az + pi), for a shot that sees the lantern close and turns the lens every frame.  Two bull's-eye panels, each half
+    the drum, concentric prism rings round their centres; the rings and the brass frame turn with them.
+    -> (RGBA premultiplied, (x0, y0)) a small layer clipped to the lantern glass, to lay inside the glass of a
+    paint_tower(..., lens=False) plate (masks['glass'] minus masks['ink'] is where it shows)."""
+    pal = PAL[palette] if isinstance(palette, str) else palette
+    if light is None:
+        light = -cam.R[0] * .55 + (-cam.R[1]) * .55 - cam.R[2] * .25 + np.array([0, 0, .25])
+    A = np.asarray(at, float)
+    pts = [A + (R_GLASS * math.cos(a), R_GLASS * math.sin(a), z) for a in np.linspace(0, 2 * math.pi, 16, endpoint=False) for z in (Z_LWALL, Z_GLASS)]
+    P, z = cam.project(np.array(pts))
+    if (z < .2).any(): return np.zeros((1, 1, 4), f32), (0, 0)
+    x0, y0 = np.floor(P.min(0)).astype(int) - 4; x1, y1 = np.ceil(P.max(0)).astype(int) + 4
+    x0, y0, x1, y1 = max(x0, 0), max(y0, 0), min(x1, cam.w), min(y1, cam.h)
+    if x1 - x0 < 4 or y1 - y0 < 4: return np.zeros((1, 1, 4), f32), (0, 0)
+    p = _P(cam, at, pal, light, seed, (x0, y0, x1, y1))
+    p.pxm = float(cam.scale(A + (0, 0, Z_LAMP)))
+    sil = np.vstack([p.ring(Z_LWALL, R_GLASS, 40), p.ring(Z_GLASS, R_GLASS, 40)[::-1]])
+    p.c.clip(sil)
+    _lens2(p, lamp, az)
+    p.c.unclip()
+    return p.c.rgba(), (x0, y0)
+
+
+def _lens2(p, lamp, az):
+    r = np.random.default_rng(311); pal = p.pal; c = p.c
+    warm = rgb(pal['warm']); brass = rgb('#b08440'); brass_d = rgb('#6a4a2c'); glass = rgb(pal['glass']); sky = rgb(pal['sky'])
+    cool = mix(sky, rgb('#bcd0ec'), .5); core = rgb('#fff6e0')
+    k = float(lamp)
+    prof = _lens_profile()
+    zbot, ztop = prof[0][0], prof[-1][1]
+    Rz = lambda z: next((R_ for (a, b, R_) in prof if a - 1e-6 <= z <= b + 1e-6), prof[0][2] if z < zbot else prof[-1][2])
+    wrap = lambda t: (t + math.pi) % (2 * math.pi) - math.pi
+    th_c = [wrap(az + j * math.pi - p.phc) for j in (0, 1)]          # the two panel axes, from the camera direction
+
+    def side(m):
+        return float(p.ncyl(m) @ p.L)
+
+    def facing(m):
+        """1 where a panel's axis looks straight at us .. 0 side-on: a lit panel flashes as it turns to us"""
+        return max(0., math.cos(min(abs(wrap(m - t)) for t in th_c)))
+
+    def body(m, dzn):
+        s_ = side(m)
+        out_ = mix(glass * .85, cool, .25 + .25 * max(0., -s_)) if s_ < 0 else mix(glass * .9, mix(sky, warm, .35), .2 + .35 * s_)
+        lit = mix(mix(rgb('#b0602a'), warm, .45), core, (1 - dzn) ** 2 * (.12 + .6 * facing(m) ** 4))
+        return mix(out_, lit, k * (1 - .35 * dzn))
+
+    # the drum: each step of the profile in narrow slices, a bright lip (sky or flame) and a dark foot on each step
+    for (z0, z1, R_) in sorted(prof, key=lambda q: -abs((q[0] + q[1]) / 2 - Z_LAMP)):
+        lim = p.vis(R_)
+        dzn = min(1., abs((z0 + z1) / 2 - Z_LAMP) / (ztop - Z_LAMP))
+        ths = np.linspace(-lim, lim, 15)
+        belt = R_ == .6
+        for a, b in zip(ths[:-1], ths[1:]):
+            m = (a + b) / 2
+            q = np.array([p.T(a - .003, z0, R_), p.T(b + .003, z0, R_), p.T(b + .003, z1, R_), p.T(a - .003, z1, R_)])
+            cb = body(m, .25 if belt else dzn)
+            c.fill(q, np.clip(cb, 0, 1.2), .97)
+            if not belt:
+                hl = mix(cool, rgb('#ffffff'), .3) if side(m) < .1 else mix(warm, rgb('#fff2dc'), .5)
+                hl = mix(hl, core, k * .6)
+                up_ = (z0 + z1) / 2 > Z_LAMP
+                zt = z1 - (z1 - z0) * .28 if up_ else z0 + (z1 - z0) * .28
+                ze = z1 if up_ else z0
+                c.fill(np.array([p.T(a, zt, R_), p.T(b, zt, R_), p.T(b, ze, R_), p.T(a, ze, R_)]), np.clip(hl, 0, 1.2), .45 + .25 * abs(side(m)))
+        if not belt:
+            zz = z0 if (z0 + z1) / 2 > Z_LAMP else z1
+            p.line(p.ring(zz, R_ + .005, 24, lim), max(.6, p.pxm * .012), brass * (.75 + .35 * k), .9, (0, 0), ink=True)
+    # the bull's-eyes: concentric rings round each panel's axis, running on over the prism steps above and below
+    for j, tc in enumerate(th_c):
+        for i, rho in enumerate((.05, .11, .18, .26, .35, .45, .56, .68, .80)):
+            ph = np.linspace(0, 2 * math.pi, 97)
+            zz = Z_LAMP + rho * np.sin(ph)
+            ok = (zz > zbot + .01) & (zz < ztop - .01)
+            RR = np.array([Rz(z_) for z_ in zz])
+            th = tc + rho * np.cos(ph) / .6
+            ok &= np.abs(wrap(th - tc)) < math.pi / 2 - .02
+            ok &= np.abs(wrap(th)) < np.array([p.vis(R_) for R_ in RR]) - .01
+            if ok.sum() < 3: continue
+            idx = np.nonzero(ok)[0]
+            runs = np.split(idx, np.nonzero(np.diff(idx) > 1)[0] + 1)
+            if len(runs) > 1 and runs[0][0] == 0 and runs[-1][-1] == len(ph) - 1:
+                runs = [np.r_[runs[-1], runs[0]]] + runs[1:-1]
+            for run in runs:
+                if len(run) < 3: continue
+                Pp = np.array([p.T(wrap(th[q]), zz[q], RR[q] + .004) for q in run])
+                m = wrap(th[run[len(run) // 2]])
+                hi = mix(cool, rgb('#ffffff'), .45) if side(m) < .1 else mix(warm, rgb('#fff2dc'), .45)
+                hi = mix(hi, core, k * (.5 + .5 * facing(m)))
+                lo = mix(body(m, .3), rgb('#4a2a16'), .6)
+                p.line(Pp, max(.6, p.pxm * .014), np.clip(lo, 0, 1.2), .75, (0, 0), ink=True)
+                p.line(Pp + [0, -max(.7, p.pxm * .011)], max(.5, p.pxm * .008), np.clip(hi, 0, 1.2), .45 + .2 * (i % 2), (0, 0), ink=True)
+        # the eye itself
+        if abs(tc) < p.vis(.6) * .92:
+            ph = np.linspace(0, 2 * math.pi, 24, endpoint=False)
+            Pp = np.array([p.T(tc + .05 * math.cos(u) / .6, Z_LAMP + .05 * math.sin(u), .605) for u in ph])
+            fc = facing(tc)
+            ctr = mix(core, rgb('#ffffff'), .3 * fc) if k > 0 else (mix(cool, rgb('#ffffff'), .45) if side(tc) < .1 else mix(warm, rgb('#ffffff'), .45))
+            c.fill(Pp, np.clip(ctr, 0, 1.2), (.8 + .2 * fc) if k > 0 else .65)
+    # brass frame: the seams between the two panels, and the bars holding the prism rings, all turning with the lens
+    for j, tc in enumerate(th_c):
+        for d_ in np.arange(-90, 90, 30.):
+            tb = wrap(tc + math.radians(d_))
+            seam = d_ == -90.
+            for (z0, z1, R_) in prof:
+                if R_ == .6 and not seam: continue
+                if abs(tb) > p.vis(R_) - .01: continue
+                Pp = np.array([p.T(tb, z0, R_ + .006), p.T(tb, z1, R_ + .006)])
+                p.line(Pp, max(.6, p.pxm * (.022 if seam else .012)), brass * (.8 + .4 * k) * (1.0 if side(tb) > 0 else .8), .95 if seam else .8, (0, 0), ink=True)
+    for z in (Z_LAMP - .24, Z_LAMP + .24):
         p.line(p.ring(z, .61, 24, p.vis(.61)), max(.7, p.pxm * .026), brass * (.8 + .4 * k), .95, (0, 0), ink=True)
     cap = np.vstack([p.ring(ztop, .28, 16, p.vis(.28)), p.ring(ztop + .1, .12, 16, p.vis(.12))[::-1]])
     c.fill(cap, brass * (.7 + .3 * k), .95)

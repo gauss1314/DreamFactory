@@ -9,12 +9,12 @@ from lp.paint import f32, rgb, smooth, fbm, Canvas
 from lp.comp import ease
 import sea as SEA, storm as ST, boat as BT
 
-VER = 'v3'
+VER = 'v4'
 EYE0 = np.array([0., 0., 7.0])
 TGT = np.array([3., 60., 1.0])
 FOC = 1250.
 PUSH = 1.2
-TOWER_AT = (-150., 380., 4.)
+TOWER_AT = (60., 255., 3.5)        # the dark light on its islet, standing over the reef the boat is running onto
 ROCKS = ((16., 48., 9., 5.5, 51), (25., 55., 6., 3.4, 53), (9., 60., 4., 2.0, 55), (31., 66., 5., 2.4, 57))
 SURF_T = ((0, -.6), (0, 2.1), (0, 4.9), (1, .7), (1, 3.4), (3, 1.6), (3, 4.2), (2, 2.8))
 PAL = dict(deep='#16222a', body='#1e2d36', face='#2f4452', sky_lo='#4d5c68', foam='#d8e2e6', foam_sh='#7f8c99', thr=(.24, .35, .47))
@@ -43,7 +43,12 @@ class Shot:
         self.sea.textures()
         import lighthouse as lh
         self.tdepth = float(c0.cam(np.array(TOWER_AT))[2])
-        tw = ST.cached(f'lk_s6_tower_{VER}.npy', lambda: lh.paint_tower(c0, 'storm', lamp=0.0, at=TOWER_AT, house=True))
+        def _tw():
+            import island
+            I, _ = island.paint_island(c0, 'storm', at=TOWER_AT, seed=3)
+            T = lh.paint_tower(c0, 'storm', lamp=0.0, at=TOWER_AT, house=True)
+            return T + I * (1 - T[..., 3:4])
+        tw = ST.cached(f'lk_s6_tower_{VER}.npy', _tw)
         self.sp_tower = ST.Sprite(tw, self.tdepth)
         rk = ST.cached(f'lk_s6_rocks_{VER}.npy', self._rocks)
         self.sp_rocks = ST.Sprite(rk[..., :4], 55., extra=rk[..., 4])
@@ -121,15 +126,17 @@ class Shot:
         self.sea.A = A0
         zfull = cv2.resize(G['z'], (W, H), interpolation=cv2.INTER_NEAREST)
         img = img * (1 - Ms[..., None]) + sc * Ms[..., None]
+        img = img + (rgb('#5b6271') - img) * (self.mist * .8)[..., None]
         # the dark lighthouse far away in the murk
         R = self.sp_tower.roi(d, cam.cx, cam.cy)
         if R is not None:
             X0, Y0, L, _ = R; hh, ww = L.shape[:2]; zr = zfull[Y0:Y0 + hh, X0:X0 + ww]
             L = L * ((zr <= 0) | (zr > self.tdepth - 20)).astype(f32)[..., None]
-            k = .45
-            L[..., :3] = L[..., :3] * (1 - k) + rgb('#4f5767') * k * L[..., 3:4]
+            # seen through the mist band, but painted after it: a darker shape than the murk, so the islet's
+            # outline and the cottage's block still read; the lamp is out, the cottage window dark
+            k = .30
+            L[..., :3] = L[..., :3] * (1 - k) + rgb('#3c4452') * k * L[..., 3:4]
             img[Y0:Y0 + hh, X0:X0 + ww] = ST.over(img[Y0:Y0 + hh, X0:X0 + ww], L)
-        img = img + (rgb('#5b6271') - img) * (self.mist * .8)[..., None]
         # rocks ahead in white water
         R = self.sp_rocks.roi(d, cam.cx, cam.cy)
         if R is not None:

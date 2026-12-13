@@ -21,7 +21,7 @@ Z_APEX = 3.10
 N_BAYS = 12
 BAY0 = math.radians(9.0)   # azimuth offset of the first mullion
 MULL_W = .05               # half width of a mullion, metres
-SILL_D = .16               # depth of the window ledge
+SILL_D = .22               # depth of the window ledge (deep enough for the otter to stand on)
 
 # lamp (all rotationally symmetric about z)
 PLINTH = (.33, 0., .10)         # radius, z0, z1
@@ -36,6 +36,11 @@ _FA = math.radians(-128)
 FILLER = np.array([.31 * math.cos(_FA), .31 * math.sin(_FA), .40])    # top of the brass filler pipe, front left
 LEDGE = (.40, .30)        # the brass service ring round the tank: outer radius, height of its top
 HATCH = dict(cx=-1.02, cy=-.22, hw=.27, hh=.27)  # floor opening (x, y centre and half sizes)
+# The hatch is defined here once for every shot: an open hole in the boards, its ladder against the near
+# (-y) side of the well, and its lid swung over on hinges along the left (-x) edge, lying flat on the boards.
+LID = (HATCH['cx'] - HATCH['hw'] - .56, HATCH['cx'] - HATCH['hw'] - .01, HATCH['cy'] - HATCH['hh'], HATCH['cy'] + HATCH['hh'], .03)
+LADDER = dict(y=HATCH['cy'] - HATCH['hh'] + .03, half=.15, lean=.28, depth=.9)   # rails top at y, at x = cx +- half
+CAN_AZ = 98.          # the one small oil can on the window ledge
 
 def _ledge(az_deg, r=.055, h=.17):
     a = math.radians(az_deg); rr = R_WALL - SILL_D * .5
@@ -51,9 +56,9 @@ PROPS = [
     ('cyl', (0., 0., LEDGE[0], LEDGE[1] - .025, LEDGE[1]), 11),       # service ring to stand on (brass, like the tray)
     ('cyl', (float(FILLER[0]), float(FILLER[1]), .028, .30, .37), 10),   # filler pipe, up from the service ring
     ('cyl', (float(FILLER[0]), float(FILLER[1]), .055, .37, .40), 10),   # its funnel
-] + [(k, a, 20) for k, a, _ in (_ledge(62), _ledge(66, .045, .13), _ledge(98, .05, .2), _ledge(208), _ledge(213, .04, .12))]
-# the hatch lid, opened back against its hinge on the far edge
-PROPS.append(('box', (-1.02 - .27, -1.02 + .27, -.22 + .27 + .01, -.22 + .27 + .55, 0., .03), 15))      # lid lying open on the boards
+] + [(k, a, 20) for k, a, _ in (_ledge(CAN_AZ, .05, .2),)]
+# the hatch lid, swung over on its hinges and lying open on the boards beside the hole
+PROPS.append(('box', (LID[0], LID[1], LID[2], LID[3], 0., LID[4]), 15))
 
 
 # the lens's little service door (on the glass, turning with it): faces the s5/s7 camera when rot = .55
@@ -324,7 +329,7 @@ def _ao(mat, P, N):
             a -= .35 * fl * np.exp(-np.maximum(dd, 0) / .07)
     hx = np.abs(x - HATCH['cx']) - HATCH['hw']; hy = np.abs(y - HATCH['cy']) - HATCH['hh']
     a -= .20 * fl * np.exp(-np.maximum(np.maximum(hx, hy), 0) / .05)
-    a = np.where(mat == M_HATCH, .35 + .65 * np.clip(1 + z / .35, 0, 1), a)
+    a = np.where(mat == M_HATCH, .12 + .88 * np.clip(1 + z / .30, 0, 1) ** 1.6, a)      # the well falls into the dark
     return np.clip(a, .2, 1).astype(f32)
 
 
@@ -563,8 +568,7 @@ def _paint_boxes(cam, rng):
     Pt = _Painter(base='#2a1f2c')
     eye = cam.eye
     # lid: four boards running along y, two battens across
-    hx0, hx1 = HATCH['cx'] - HATCH['hw'], HATCH['cx'] + HATCH['hw']
-    y0, y1 = HATCH['cy'] + HATCH['hh'] + .01, HATCH['cy'] + HATCH['hh'] + .55
+    hx0, hx1, y0, y1 = LID[0], LID[1], LID[2] + .005, LID[3] - .005
     nbd = 4
     for k in range(nbd):
         xa = hx0 + (hx1 - hx0) * k / nbd + .002; xb = hx0 + (hx1 - hx0) * (k + 1) / nbd - .002
@@ -701,26 +705,62 @@ def _hangings(img, cam, mat, rng):
 
 
 def _ladder(img, cam, mat):
-    """the top of the ladder down the hatch well, against its far side"""
+    """the ladder down the hatch well: rails hooked over the near (-y) edge, leaning out into the well"""
     from lp.ink import Cel
     c = Cel(W, H)
-    yb = HATCH['cy'] + HATCH['hh'] - .03
-    for sx in (-.15, .15):
+    yb, hw, lean, dep = LADDER['y'], LADDER['half'], LADDER['lean'], LADDER['depth']
+    for sx in (-hw, hw):
         x = HATCH['cx'] + sx
-        p, z = cam.project(np.array([[x, yb, .02], [x, yb - .28, -.9]]))
+        p, z = cam.project(np.array([[x, yb, .0], [x, yb + lean, -dep]]))
         if (z > .2).all():
             s_ = float(cam.scale(np.array([x, yb, 0.])))
             c.line(p, max(2., .035 * s_), '#6e5040', taper=(0, 0), seed=int(sx * 10) + 3)
             c.line(p + [max(1., .012 * s_), 0], max(1., .008 * s_), '#9a7656', taper=(0, 0), seed=int(sx * 10) + 4, alpha=.8)
     for k in range(5):
-        zz = -.08 - k * .2; yy = yb - .28 * (-zz / .9)
-        p, z = cam.project(np.array([[HATCH['cx'] - .15, yy, zz], [HATCH['cx'] + .15, yy, zz]]))
+        zz = -.08 - k * .2; yy = yb + lean * (-zz / dep)
+        p, z = cam.project(np.array([[HATCH['cx'] - hw, yy, zz], [HATCH['cx'] + hw, yy, zz]]))
         if (z > .2).all():
             s_ = float(cam.scale(np.array([HATCH['cx'], yy, zz])))
             c.line(p, max(1.5, .025 * s_), '#5e4436', taper=(0, 0), seed=40 + k, alpha=.95 - .12 * k)
     lay = c.rgba()
     k = (mat == M_HATCH).astype(f32)[..., None]
     return img * (1 - lay[..., 3:4] * k) + lay[..., :3] * k
+
+
+def hatch_marks(key):
+    """screen marks of the hatch for the otter (frame px at the shot's set camera):
+    quad: the opening (near-left, near-right, far-right, far-left); lip: its near edge, left to right (the
+    floor line, z = 0: below it the body is inside the well); ground: floor y at the middle of the lip;
+    ladder_top: the tops of the two rails (left, right) where they hook over the near edge;
+    lid: the lid lying open on the boards (4 corners)."""
+    cam = camera(key)
+    cx, cy, hw, hh = HATCH['cx'], HATCH['cy'], HATCH['hw'], HATCH['hh']
+    P = lambda pts: [tuple(round(float(v), 1) for v in q) for q in cam.project(np.array(pts, float))[0]]
+    quad = P([[cx - hw, cy - hh, 0], [cx + hw, cy - hh, 0], [cx + hw, cy + hh, 0], [cx - hw, cy + hh, 0]])
+    lt = P([[cx - LADDER['half'], LADDER['y'], 0], [cx + LADDER['half'], LADDER['y'], 0]])
+    lid = P([[LID[0], LID[2], LID[4]], [LID[1], LID[2], LID[4]], [LID[1], LID[3], LID[4]], [LID[0], LID[3], LID[4]]])
+    return dict(quad=tuple(quad), lip=(quad[0], quad[1]), ground=round((quad[0][1] + quad[1][1]) / 2, 1), ladder_top=tuple(lt), lid=tuple(lid))
+
+
+def hatch_M(key):
+    """the hatch's marks under the names the otter reads in every shot's M"""
+    h = hatch_marks(key)
+    return dict(hatch_quad=h['quad'], hatch_lip=h['lip'], hatch_ground=h['ground'], ladder_top=h['ladder_top'], hatch_lid=h['lid'])
+
+
+def sill_marks(key):
+    """screen marks of the window ledge under the casement (OPEN_BAY), for the otter to stand on:
+    front: its front edge (left, right as seen) at the ledge top; back: the line where it meets the glass;
+    z: height of the ledge top above the floor (m); floor: the floor y straight below the middle of the front edge."""
+    cam = camera(key)
+    step = 2 * math.pi / N_BAYS
+    a0, a1 = bay_az(OPEN_BAY) + .02, bay_az(OPEN_BAY) + step - .02
+    def at(a, r, z): return [r * math.cos(a), r * math.sin(a), z]
+    rf, rb = R_WALL - SILL_D, R_WALL - .005
+    pts = [at(a1, rf, Z_SILL), at(a0, rf, Z_SILL), at(a1, rb, Z_SILL), at(a0, rb, Z_SILL), at((a0 + a1) / 2, rf, 0.)]
+    q = [tuple(round(float(v), 1) for v in p) for p in cam.project(np.array(pts))[0]]
+    if q[0][0] > q[1][0]: q[0], q[1], q[2], q[3] = q[1], q[0], q[3], q[2]
+    return dict(front=(q[0], q[1]), back=(q[2], q[3]), z=Z_SILL, depth=SILL_D, floor=q[4][1])
 
 
 def _outline(img, T, mat):
@@ -739,7 +779,7 @@ def _outline(img, T, mat):
 
 def layout_tag(ck):
     import hashlib
-    h = hashlib.md5(repr((CAMS[ck], PROPS, R_WALL, Z_SILL, Z_TRANSOM, LENS, TANK, TRAY, FLAME, HATCH, OPEN_BAY)).encode()).hexdigest()
+    h = hashlib.md5(repr((CAMS[ck], PROPS, R_WALL, Z_SILL, SILL_D, Z_TRANSOM, LENS, TANK, TRAY, FLAME, HATCH, LADDER, OPEN_BAY)).encode()).hexdigest()
     return h[:6]
 
 
@@ -773,7 +813,7 @@ def paint(key, ver="p19"):
     band = (mat == M_DRUM) & ((np.abs(z - .12) < .025) | (np.abs(z - .50) < .025) | (z > .61))
     g = np.where(band[..., None], g * np.array([.55, .52, .62], f32), g)
     crate = (mat == M_CRATE) | (mat == M_LID) | (mat == M_STOOL)
-    gap = crate & ((np.abs(((np.where(mat == M_LID, P[..., 0], z)) / .09) % 1 - .5) > .46))
+    gap = crate & ((np.abs(((np.where(mat == M_LID, (P[..., 0] - LID[0]) / ((LID[1] - LID[0]) / 4) * .09, z)) / .09) % 1 - .5) > .46))
     g = np.where(gap[..., None], g * .55, g)
     # soft broad modelling inside each element before the brush goes over it
     g = g * (1 + .05 * fbm(H, W, (90, 30), (1, .5), 3)[..., None])
@@ -1289,6 +1329,18 @@ def sash_corners(theta):
     return np.array([[h[0], h[1], z0], [q[0], q[1], z0], [q[0], q[1], z1], [h[0], h[1], z1]])
 
 
+def latch_lever(theta, latch):
+    """world ends (pivot, tip) of the casement's latch lever; latch 0 hangs down, 1 lies across onto the frame"""
+    C = sash_corners(theta)
+    def pt(u, v):
+        b = C[0] + (C[1] - C[0]) * u; t = C[3] + (C[2] - C[3]) * u
+        return b + (t - b) * v
+    piv = pt(.975, .50)
+    a = -math.pi / 2 * (1 - latch)                    # -90 deg (down) -> 0 (across, past the free edge)
+    du = (C[1] - C[0]) / np.linalg.norm(C[1] - C[0]); dz = np.array([0, 0, 1.])
+    return piv, piv + .085 * (math.cos(a) * du + math.sin(a) * dz)
+
+
 def casement(cam, theta, theta_max):
     """screen marks of the casement: hinge and free edge at mid height, the angle, how open (0..1)"""
     C = sash_corners(theta)
@@ -1297,7 +1349,7 @@ def casement(cam, theta, theta_max):
                 open=float(np.clip(theta / theta_max, 0, 1)))
 
 
-def draw_sash(img, cam, theta, f, lit, sky_img=None, seed=0):
+def draw_sash(img, cam, theta, f, lit, sky_img=None, seed=0, latch=None):
     """the casement as a cel: painted frame, a glazing bar, glass that catches the light, a brass latch.
     lit: rgb light on it."""
     from lp.ink import Cel, spl, over_roi
@@ -1335,8 +1387,16 @@ def draw_sash(img, cam, theta, f, lit, sky_img=None, seed=0):
     for v0 in (.12, .80):                     # two hinges on the mullion
         hp = q([pt(-.02, v0), pt(.05, v0), pt(.05, v0 + .08), pt(-.02, v0 + .08)])
         c.fill(bo(hp), np.clip(rgb('#8a6130') * lit * 1.4, 0, 1))
-    lt = q([pt(.95, .48), pt(.99, .48), pt(.99, .55), pt(.95, .55)])
-    c.fill(bo(lt), np.clip(rgb('#c8963c') * lit * 1.3, 0, 1))
+    if latch is None:
+        lt = q([pt(.95, .48), pt(.99, .48), pt(.99, .55), pt(.95, .55)])
+        c.fill(bo(lt), np.clip(rgb('#c8963c') * lit * 1.3, 0, 1))
+    else:
+        # the latch lever turns from hanging down (open) to across onto the frame (latched)
+        L0, L1 = latch_lever(theta, latch)
+        pv, tip = q([L0, L1])
+        dv = tip - pv; nv = np.array([-dv[1], dv[0]]) / (np.hypot(*dv) + 1e-6) * 2.6
+        c.fill(bo([pv + nv, tip + nv * .6, tip - nv * .6, pv - nv]), np.clip(rgb('#c8963c') * lit * 1.4, 0, 1))
+        c.fill(bo(np.array([pv + 3.5 * np.array([math.cos(t), math.sin(t)]) for t in np.linspace(0, 6.3, 9)])), np.clip(rgb('#8a6130') * lit * 1.4, 0, 1))
     for P in (outer, inner):
         c.line(np.vstack([bo(P), bo(P[:1])]), 1.2, '#2a2236', taper=(.05, .05), seed=seed + 3, alpha=.7)
     over_roi(img, c.rgba(), x0, y0)

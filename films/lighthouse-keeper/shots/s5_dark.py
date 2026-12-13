@@ -57,7 +57,7 @@ class Shot:
              light=dict(dir=(-.85, -.35), color='#8a9ac8', amt=.6),
              lamp_light=dict(dir=(.6, -.8), color='#ffb458', amt=.8),
              casement=casement,
-             window=(563, 415), sill=(581, 567), step=(1499, 801), lamp=(1497, 618), wick=(1431, 492), lens=(1432, 526))
+             window=(563, 415), sill=(581, 567), sill_top=LR.sill_marks('s5'), **LR.hatch_M('s5'), step=(1499, 801), lamp=(1497, 618), wick=(1431, 492), lens=(1432, 526))
 
     def setup(self):
         ev = self.scene.get('events', {}) if hasattr(self, 'scene') else {}

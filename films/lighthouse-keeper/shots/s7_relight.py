@@ -22,20 +22,36 @@ TH_MAX = 1.25
 _CAM = LR.camera('s7')
 
 
+F_GRAB = 2                      # the otter's paws reach the free edge (contact from 0 s)
+F_HOME = F_SHUT - 6             # the sash is home against the frame; the latch turns over the last 6 frames
+
+
 def theta(f):
-    """the casement, banging open in the wind, shouldered shut by the otter: home and latched at shut"""
-    if f >= F_SHUT: return 0.0
-    bang = 1.02 + .14 * math.sin(f * .55) + .06 * math.sin(f * 1.3)
-    a = F_SHUT - 18
-    if f < a: return bang
-    u = (f - a) / 18.
-    k = u ** 1.8                                      # slow against the wind, then home
-    return bang * (1 - k)
+    """the casement through 0..shut: held open by the wind and banging, shouldered back against it (a gust
+    gains back a little halfway), home against the frame, then latched at shut.  It turns every frame."""
+    bang = 1.04 + .10 * math.sin(f * .55) + .05 * math.sin(f * 1.3)
+    if f <= F_GRAB: return bang
+    if f >= F_HOME: return 0.0
+    u = (f - F_GRAB) / float(F_HOME - F_GRAB)
+    k = u ** 1.5 - .10 * math.sin(math.pi * min(1., u / .7)) ** 2 * (u < .7)   # slow, a gust pushes back
+    k = min(1., max(0., k))
+    return (1.04 + .10 * math.sin(f * .55) * (1 - u)) * (1 - k)
+
+
+def latch(f):
+    """0 open .. 1 latched: the lever turned down onto the frame between home and shut"""
+    if f < F_HOME: return 0.0
+    return float(min(1., (f - F_HOME) / float(F_SHUT - F_HOME)) ** .8)
 
 
 def casement(f):
-    """marks of the casement for the otter: hinge, free edge (mid height, frame px), angle, open 0..1"""
-    return LR.casement(_CAM, theta(f), TH_MAX)
+    """marks of the casement for the otter: hinge, free edge (mid height, frame px), angle, open 0..1;
+    latch: the latch lever's knob (its pivot on the sash, frame px, where a paw takes it and turns it);
+    latch_tip: the lever's end; latched 0..1"""
+    d = LR.casement(_CAM, theta(f), TH_MAX)
+    piv, tip = _CAM.project(np.array(LR.latch_lever(theta(f), latch(f))))[0]
+    d.update(latch=(float(piv[0]), float(piv[1])), latch_tip=(float(tip[0]), float(tip[1])), latched=latch(f))
+    return d
 
 
 def _e(t, k):
@@ -48,16 +64,21 @@ class Shot:
     # Same camera as s5.  window: centre of the casement the otter shuts (sill top y 567 at x 581);
     # step: top of the lamp plinth; lamp: the oil filler cap; wick: where the match must go.
     # Report the match head as points['match'] in otteract.actors('s7', f, M): its light is drawn here.
-    # run_y: floor y of the way round behind the hatch (over the lid lying open there).
+    # run_y: floor y of the way round behind the hatch.
     # lamp = wick: the open service door at the foot of the glass (the wick shows in it): where the match goes;
     # the door swings shut 16 frames after catch.  The picture starts pushed in on the window (zoom 1.22)
     # and eases back by 3.3 s; M is in the full-room picture, the push is applied after the otter is drawn.
     # ledge: the brass service ring round the tank (x0, x1, y of its standing surface, front edge);
-    # standing on it the paws reach the wick.  casement(f): hinge / free edge of the casement it shuts.
+    # standing on it the paws reach the wick.  casement(f): hinge / free edge of the casement it shuts, and the
+    # latch lever's tip ('latch') and how far it is turned ('latched').  The sash is held open by the wind
+    # (banging) till f 2, pushed back f 2..30 (a gust wins a little back halfway), home at 30, latched at 36.
+    # sill_top: the window ledge under that casement, to stand on: front edge (left, right), back edge (at
+    # the glass), z (0.55 m above the floor), depth (0.22 m), floor (the floor y below it).
+    # hatch_*, ladder_top: the same hatch as s2 (LR.hatch_M), lid lying open on its left.
     M = dict(ground=900, x0=600, x1=1450, scale=290, run_y=850, ledge=(1260, 1610, 680), casement=casement,
              light=dict(dir=(-.85, -.35), color='#8a9ac8', amt=.75),
              lamp_light=dict(dir=(.6, -.8), color='#ffb458', amt=.9),
-             window=(563, 415), sill=(581, 567), step=(1499, 801), lamp=(1431, 505), filler=(1497, 618), wick=(1431, 505), lens=(1432, 526))
+             window=(563, 415), sill=(581, 567), sill_top=LR.sill_marks('s7'), **LR.hatch_M('s7'), step=(1499, 801), lamp=(1431, 505), filler=(1497, 618), wick=(1431, 505), lens=(1432, 526))
 
     def setup(self):
         ev = self.scene.get('events', {}) if hasattr(self, 'scene') else {}
@@ -143,7 +164,7 @@ class Shot:
                        sheen=rgb('#3a3c5a') * .10 + rgb('#ffb458') * .06 * min(1.2, lamp))
         img = LR.rain(img, f, R.glass, n=320, ang=1.30, speed=70, length=40, col='#a8b6c4', amt=.26, seed=5)
         lit_s = rgb('#3a3c5a') * (1 + .4 * warm) + rgb('#ffb458') * lamp * .35 * (f >= self.f_catch)
-        img = LR.draw_sash(img, R.cam, self.theta(f), f, lit_s, seed=8)
+        img = LR.draw_sash(img, R.cam, self.theta(f), f, lit_s, seed=8, latch=latch(f))
         if f < self.f_shut:
             img = LR.rain(img, f, self.inside, n=150, ang=.32, speed=55, length=46, col='#b8c4d4', amt=.30, seed=9, region=(450, 300, 1400, 980))
         glass = (.30 * size if f < fb else 1.0 + 1.2 * burst)
@@ -188,14 +209,17 @@ class Shot:
         c = R.cam
         rd = np.array([(p[0] - c.cx) / c.f, (p[1] - c.cy) / c.f, 1.]) @ c.R
         P3 = c.eye + rd * (self.zl * .92)
-        x0, x1 = int(max(0, p[0] - 700)), int(min(W, p[0] + 700))
-        y0, y1 = int(max(0, p[1] - 600)), int(min(H, p[1] + 600))
+        RX, RY = 1000., 760.                     # the light dies out smoothly inside this ellipse: no edge anywhere
+        x0, x1 = int(max(0, p[0] - RX)), int(min(W, p[0] + RX))
+        y0, y1 = int(max(0, p[1] - RY)), int(min(H, p[1] + RY))
         out = np.zeros((H, W, 3), f32)
         Pp = R.P[y0:y1, x0:x1].astype(f32); Nn = R.N[y0:y1, x0:x1].astype(f32)
         v = P3.astype(f32) - Pp
         d = np.sqrt((v * v).sum(-1)) + 1e-6
         ndl = np.clip((v * Nn).sum(-1) / d, 0, 1)
         E = (.2 + .8 * ndl) / (1 + (d / .32) ** 2)
+        yy, xx = np.mgrid[y0:y1, x0:x1].astype(f32)
+        E = E * np.clip(1 - ((xx - p[0]) / RX) ** 2 - ((yy - p[1]) / RY) ** 2, 0, 1) ** 2
         E = LR.stepped(E, 0 * E, 1.6)
         out[y0:y1, x0:x1] = E[..., None] * rgb('#ffb060') * (2.2 * b)
         return out
