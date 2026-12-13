@@ -47,12 +47,13 @@ def _beam_pt(t, D, z):
     return np.array(_px((D * math.cos(az), D * math.sin(az), z)))
 
 
-def _glimpse_path(D=6.0, z=1.05):
-    """the gull, far out (D m) and a little above the beam, riding along with it: at 7.5 s it is in the beam's
-    middle and moves on screen as the beam does, so it stays lit for a moment and then the beam leaves it.
-    -> two frame points (glimpse - .5 s, right; glimpse + .5 s, left), straight between"""
+def _glimpse_path(D=3.0, z=None, ride=.6):
+    """the gull, out over the sea (D m from the lamp) at the beam's own height, flying the way the beam turns but
+    slower than it (ride x its speed on screen): at 7.5 s it is in the beam's middle, dark against the lit air, the
+    beam overtakes it and it is gone.  -> two frame points (glimpse - .5 s, right; glimpse + .5 s, left)"""
+    z = Z_BEAM + .04 if z is None else z
     mid = _beam_pt(GL, D, z)
-    v = (_beam_pt(GL + .1, D, z) - _beam_pt(GL - .1, D, z)) / .2 * .8
+    v = (_beam_pt(GL + .1, D, z) - _beam_pt(GL - .1, D, z)) / .2 * ride
     return [tuple(float(c) for c in np.round(mid - v * .5, 1)), tuple(float(c) for c in np.round(mid + v * .5, 1))]
 
 
@@ -112,7 +113,7 @@ class Shot:
     M = dict(ground=_px(OTTER_AT)[1], x0=_px(OTTER_AT)[0], x1=_px(OTTER_AT)[0], scale=round(.40 * _sc(OTTER_AT)),
              lens=_px(LENS_PT), wick=_px(LR.FLAME), step=_px((.33 * math.cos(-.35), .33 * math.sin(-.35), LR.PLINTH[2])),
              window=_px((2.4 * math.cos(_win_az), 2.4 * math.sin(_win_az), .85)),
-             glimpse_path=_gp, glimpse_scale=round(.28 * _sc((7 * math.cos(_win_az), 7 * math.sin(_win_az), 1.05))),
+             glimpse_path=_gp, glimpse_scale=round(.28 * _sc((3.0 * math.cos(_win_az), 3.0 * math.sin(_win_az), Z_BEAM))),
              glimpse_col='#2a2638',
              order=('otter', 'gull'),
              light=dict(dir=(.95, -.30), color='#ffb458', amt=.85),
@@ -190,7 +191,11 @@ class Shot:
             img = gullact.draw(img, KEY, f, self.M)
             # a shape far out over the sea: only through the glass, and only where the beam lights the air behind it
             g = self.room.glass[..., 0]
-            k = np.clip(g * (.25 + 1.5 * self.beams(f)), 0, 1)[..., None]
+            # it comes out of the dark and goes back into it: eased in and out at the ends of its second, so the
+            # shape never pops on or off
+            env = min(1., (t - (GL - .5)) / .2, ((GL + .5) - t) / .3)
+            env = max(0., env) ** 1.5
+            k = np.clip(g * (.18 + 1.5 * self.beams(f)) * env, 0, 1)[..., None]
             return before * (1 - k) + img * k
         return otteract.draw(img, KEY, f, self.M)
 
