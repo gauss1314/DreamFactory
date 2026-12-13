@@ -779,7 +779,7 @@ def act_s13(f, M):
     d = f if lunge - 4 <= f < grab + 6 else tw(f)          # the fastest drawings on ones
     G = float(M['ground']); Hs = H_otter(M)
     gp = np.asarray(M.get('grab', (840, 690)), float)
-    R = np.asarray(M.get('rail_top', [(300, 680), (1900, 620)]), float)
+    R = np.asarray(M.get('rail_lean', M.get('rail_top', [(300, 680), (1900, 620)])), float)
     x_start = float(M.get('x1', 1520))
     x_rail = float(M.get('x0', 980))
     env = env_for('s13', M, rim=1.1)
@@ -806,7 +806,10 @@ def act_s13(f, M):
         P = lean(P, .95 + .2 * u)
         P = stretch(P, 6.0 * (1 - abs(2 * u - 1)))
         P['footL'] = (-14.0 - 6 * u, 6.0, -8.0); P['footR'] = (-6.0, 2.8 + 8 * (1 - u), 8.0); P['fpL'] = P['fpR'] = -.6
-        P['pawL'] = (34.0, 50.0, -6.0); P['pawR'] = (36.0, 44.0, 6.0); P['elbL'] = (0, 1, -.3); P['elbR'] = (0, 1, .3)
+        # arms flung out ahead of the face (set after the lean, in the tipped body's own space)
+        hd_ = np.asarray(P['head'], float)
+        P['pawL'] = reach(P, 'L', hd_ + [12.0, -6.0, -6.0]); P['pawR'] = reach(P, 'R', hd_ + [14.0, -10.0, 6.0])
+        P['elbL'] = (-.3, -1, -.3); P['elbR'] = (-.3, -1, .3); P['gripL'] = P['gripR'] = 0.0
         P['ears'] = 1.0; P['mouth'] = .7; P['look'] = (1.0, -.2)
         P['tail'] = tail_curve(ang=.35, curl=-.15, ln=44)
         facing = 'left'
@@ -816,16 +819,32 @@ def act_s13(f, M):
         hang = seg(d, hitf, grab)
         P = O.pose()
         P = lean(P, 1.10 + .12 * hang)
-        P['footL'] = (-6.0, 2.8, -8.5); P['footR'] = (-2.0, 3.8 + 2 * (1 - hang), 8.5); P['fpL'] = P['fpR'] = -.4
+        # hind feet off the ground, dangling behind the bar; they scrabble once, then hang still
+        scr = math.sin(d / 1.5) * (1 - seg(d, grab, grab + 10))
+        P['footL'] = (-12.0 + 3 * scr, 4.0, -8.5); P['footR'] = (-8.0 - 3 * scr, 7.0 + 2 * (1 - hang), 8.5); P['fpL'] = P['fpR'] = -.7
         P['ears'] = keys(d, [(hitf, 1.0), (grab + 10, .9), (grab + 40, .6)])
         P['mouth'] = keys(d, [(hitf, .7), (grab + 8, .5), (grab + 30, .25)])
         P['look'] = (.6, -.9); P['hpitch'] = -.35
         P['tail'] = tail_curve(ang=.15, curl=.05, ln=42)
         facing = None
-    V0 = O.View(x, G, k, yaw=yaw, tilt=.08)
+    # the leap carries the body up so the chest comes down on the bar: lift the whole figure
+    ch = np.asarray(P['chest'], float)
+    x_ch = x + ch[0] * k * math.cos(yaw)
+    lift_full = max(0.0, (G - rail_y(R, x_ch)) - (ch[1] - 12.0) * k)
+    if d < lunge:
+        lift = 0.0
+    elif d < hitf:
+        u_ = (d - lunge) / float(hitf - lunge)
+        lift = lift_full * min(1.0, 1.25 * math.sin(.5 * PI * u_))
+    else:
+        lift = lift_full
+    Gl = G - lift
+    V0 = O.View(x, Gl, k, yaw=yaw, tilt=.08)
     if d >= hitf:
-        tgt = gp if d >= grab else gp + np.array([40.0, -60.0]) * (1 - seg(d, hitf, grab))
-        P['pawL'] = reach(P, 'L', near(V0, tgt + [0, -1.0 * k], LK._shoulder(P, -1) + [10, -16, -2]))
+        # the near arm goes down over the outside of the bar to the scarf: straight down from the shoulder,
+        # the last frames before the grab still reaching (a little short), then the fist closes
+        rch = seg(d, hitf, grab)
+        P['pawL'] = reach(P, 'L', LK._shoulder(P, -1) + np.array([10.0 - 2 * rch, -14.0 - 16.0 * rch, -4.0]))
         P['elbL'] = (.4, .4, -1)
         P['pawR'] = reach(P, 'R', near(V0, np.array([x - .05 * Hs, rail_y(R, x - .05 * Hs) - 2.0]), LK._shoulder(P, 1) + [8, -10, 3]))
         P['elbR'] = (0, .5, 1)
@@ -837,15 +856,15 @@ def act_s13(f, M):
             P['squint'] = 0.0
     P['whisk'] = 1.0; P['wph'] = .5 * (d // 4)
     P = finish(P, 's13', f)
-    V = O.View(x, G, k, yaw=yaw, tilt=.08)
+    V = O.View(x, Gl, k, yaw=yaw, tilt=.08)
     tip = paw_tip(V, P, 'L', 1.0)
     pts['paw'] = tip
     if lunge <= d < hitf:
         # dry-brush speed lines behind the throw
-        def speed(cel, x=x, d=d):
+        def speed(cel, x=x, d=d, Gl=Gl):
             r = np.random.default_rng(1300 + d)
             for i in range(7):
-                yy = G - r.uniform(.15, .75) * Hs
+                yy = Gl - r.uniform(.15, .75) * Hs
                 x0_ = x + r.uniform(.25, .45) * Hs
                 ln_ = r.uniform(.3, .8) * Hs
                 cel.line(np.array([[x0_, yy], [x0_ + ln_, yy + r.uniform(-6, 6)]]), r.uniform(1.5, 4.0), mix(env.amb, rgb('#f4f2ee'), .6), (.05, .9), .2, seed=i + d, alpha=.55)
@@ -854,11 +873,11 @@ def act_s13(f, M):
         # the empty scarf: one end in the fist, the rest unrolling down and away with the wind
         tt = (d - grab) / FPS
         unroll = min(1.0, .45 + tt * 1.4)
-        fn, path = scarf_held_fn(tip, (-.3, 1.0), 's13', f, M, env, seed=13, droop=.75 - .25 * min(1, tt), flutter=1.2, length=unroll)
+        fn, path = scarf_held_fn(tip, (-.2, 1.0), 's13', f, M, env, seed=13, droop=.6 - .3 * min(1, tt), flutter=1.6, lift=.15 * min(1, tt), length=unroll)
         extra.append(('front', fn))
         others.append(dict(name='围巾', prop=True, x=float(path[-1][0]), y=float(path[-1][1]), s=1.0,
                            points={'end': [float(tip[0]), float(tip[1])], 'a': [float(tip[0]), float(tip[1])], 'b': [float(path[-1][0]), float(path[-1][1])]}))
-    p = Perf(x, G, k, yaw, P, tilt=.08, props=extra, points=pts, facing=facing, env=env)
+    p = Perf(x, Gl, k, yaw, P, tilt=.08, props=extra, points=pts, facing=facing, env=env)
     p.others = others
     p.near_arm = 'armL'
     return p
@@ -909,11 +928,11 @@ def act_s16(f, M):
     k = scale_k(M); d = tw(f)
     G = float(M['ground']); Hs = H_otter(M)
     rise, cry = ev_f('s16', 'rise'), ev_f('s16', 'cry')
-    R = np.asarray(M.get('rail_top', [(300, 790), (1900, 760)]), float)
+    R = np.asarray(M.get('rail_lean', M.get('rail_top', [(300, 790), (1900, 760)])), float)
     x0 = .5 * (float(M['x0']) + float(M['x1']))
     x_r = x0 - .45 * Hs
     env = env_for('s16', M, rim=1.3, glint='#fff8e8')
-    yaw = PI - .7
+    yaw = -2.35                  # from behind, three-quarter: it faces out to sea and up after the gull
     run = seg(d, 4, 20)
     x = x0 + (x_r - x0) * run
     walking = 4 <= d < 20
@@ -930,7 +949,7 @@ def act_s16(f, M):
     # the look up: follows the climb (the gull goes up and out of the top of the frame)
     lk = seg(d, rise - 6, rise + 4) * .3 + .7 * seg(d, rise + 4, 110, e=lambda t: t * (2 - t))
     P['hpitch'] = -.1 + .95 * lk
-    P['hyaw'] = .15 * lk
+    P['hyaw'] = .25 + .65 * lk         # the head turns back toward us as it looks up, so the light finds its eyes
     P['look'] = (.2, -.2 + 1.2 * lk)
     P['mouth'] = .3 * seg(d, rise, rise + 8) + .15 * seg(d, cry - 4, cry + 4) * (1 - seg(d, cry + 30, cry + 50))
     P['ears'] = keys(d, [(0, .5), (rise, .5), (rise + 8, -.2)])
@@ -942,8 +961,8 @@ def act_s16(f, M):
     P = finish(P, 's16', f)
     V = O.View(x, G, k, yaw=yaw, tilt=.0)
     tip = paw_tip(V, P, 'R', .5)
-    fn, path = scarf_held_fn(tip, (-.2, 1.0), 's16', f, M, env, seed=16, droop=.6, flutter=1.0, length=1.0)
-    p = Perf(x, G, k, yaw, P, tilt=.0, props=[('front', fn)], points=dict(paw=tip), facing='left' if walking else None, env=env)
+    fn, path = scarf_held_fn(tip, (-.5, .8), 's16', f, M, env, seed=16, droop=.35, flutter=1.4, lift=.2, length=1.0)
+    p = Perf(x, G, k, yaw, P, tilt=.0, props=[('front', fn)], points=dict(paw=tip), env=env)
     p.others = [dict(name='围巾', prop=True, x=float(path[-1][0]), y=float(path[-1][1]), s=1.0, points={'end': [float(tip[0]), float(tip[1])]})]
     return p
 
