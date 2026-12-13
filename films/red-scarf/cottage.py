@@ -37,7 +37,7 @@ FLUE = (X0 + .30, .90, .075)                         # flue pipe x, y, radius (t
 HEARTH = (X0, X0 + .95, .38, 1.42, 0., .035)
 BASKET = (-.92, .64, .25, 0., .19)                   # x, y, radius, z0, z1 (woven, open top)
 BED_Z = .13                                          # the folded blanket in the basket
-CRATES = [(.16, .82, 1.72, 2.20, 0., .40), (.24, .74, 1.78, 2.18, .40, .70)]   # two crates, stacked, under the window
+CRATES = [(.60, 1.26, 1.72, 2.20, 0., .40), (.66, 1.18, 1.78, 2.18, .40, .70)]   # two crates, stacked, under the right half of the window
 DOOR = (.05, 1.02, 0., 1.86)                         # in the right wall: y0 y1 z0 z1
 RUG = (-.62, .98, .02, 1.36, 0., .012)
 SHELF = (-1.55, -.25, Y1 - .20, Y1, 1.40, 1.44)      # a shelf on the front wall, left of the window
@@ -450,6 +450,11 @@ def outside(cam, kind, snow=.10, bright=1.0):
         gnd = ramp(np.clip((hz - el) / .25, 0, 1), [(0, '#8a9a7a'), (.5, '#6a7a5e'), (1, '#5a6a50')])
         rock = (n1 > .5) & (el < hz - .02)
         gnd = np.where(rock[..., None], rgb('#7a7888'), gnd)
+        # a few winter clouds, laid in flat with a lit top and a soft grey belly
+        c1 = fbm(H, W, (260, 90, 30), (1, .5, .25), 83, aspect=3.2)
+        cl = smooth(.48, .56, c1 - .9 * np.clip(el - hz - .35, 0, 1)) * (el > hz + .04)
+        belly = smooth(.0, .25, fbm(H, W, (120, 40), (1, .4), 84, aspect=3.2) + (el - hz) * 1.5)
+        sky = sky * (1 - cl[..., None]) + cl[..., None] * (rgb('#f4eee6') * belly[..., None] + rgb('#bcc2d4') * (1 - belly[..., None]))
         sea = (el < hz) & (el > hz - .035) & (n1 < .2)
         gnd = np.where(sea[..., None], rgb('#7a9ab8'), gnd)
     img = np.where((el > hz)[..., None], sky, gnd)
@@ -618,9 +623,9 @@ def preview(key, out):
 VIOLET = rgb('#2e2236')
 
 
-def _finish_plate(img, Lsum):
+def _finish_plate(img, Lsum, violet=.35):
     """shadows end in violet, never black; in the dark the brush loses its edges, in the light they stay"""
-    img = 1 - (1 - np.clip(img, 0, 1.4)) * (1 - VIOLET * .35)
+    img = 1 - (1 - np.clip(img, 0, 1.4)) * (1 - VIOLET * violet)
     lost = 1 - smooth(.10, .45, Lsum)
     soft = cv2.GaussianBlur(img, (0, 0), 2.2)
     return (img * (1 - .75 * lost[..., None]) + soft * (.75 * lost[..., None])).astype(f32)
@@ -658,3 +663,49 @@ def masks(S):
     fire = (mat == M_FIRE).astype(f32)
     bas = ((mat == M_BASKET) & (S.eid % 2 == 0)).astype(f32)
     return glass, fire, bas
+
+
+SUN_S9 = (-.35, -.50, -.62)         # the winter sun, travelling into the room: a little left, down onto the open floor beside the crates
+
+
+def sun_quad(cam, Ld=SUN_S9):
+    """screen outline of the sunbeam: the glass corners and where they land on the floor"""
+    Ld = np.asarray(Ld, float) / np.linalg.norm(Ld)
+    g = np.array([[WIN[0] + .05, GLASS_Y, WIN[2] + .05], [WIN[1] - .05, GLASS_Y, WIN[2] + .05], [WIN[1] - .05, GLASS_Y, WIN[3] - .05], [WIN[0] + .05, GLASS_Y, WIN[3] - .05]])
+    fl = g + Ld * (-g[:, 2:3] / Ld[2])
+    return cam.project(g)[0], cam.project(fl)[0], fl
+
+
+def day_plates(S, Ld=SUN_S9, sun_col='#ffd8a0', sky_col='#a8b8dc', amb_col='#a48c7c', seed=5):
+    """s9: the room on a winter morning.  -> (plate, sun mask on the set)"""
+    A = S.f32('A') * (S.f32('ao') ** 1.6)[..., None]
+    P, N, mat = S.f32('P'), S.f32('N'), S.mat
+    amb = stepped(S.lights('amb'), S.tx) * 1.7
+    sky = stepped(S.lights('window', keep=.5) * 2.4, S.tx)
+    sun = sun_light(P, N, mat, Ld)
+    # the patch is laid on with a hand-cut edge: wobble it, keep it hard
+    x, y = np.meshgrid(np.arange(W, dtype=f32), np.arange(H, dtype=f32))
+    nx = fbm(H, W, (26, 8), (1, .4), seed) * 2.2; ny = fbm(H, W, (26, 8), (1, .4), seed + 1) * 2.2
+    sun = cv2.remap(sun, x + nx, y + ny, cv2.INTER_LINEAR, borderMode=cv2.BORDER_REPLICATE)
+    sun = cv2.GaussianBlur(sun, (0, 0), .9)
+    sun = smooth(.25, .6, sun) * (1 + .06 * fbm(H, W, (40, 12), (1, .5), seed + 2))
+    # warm light thrown back up from the patch on the boards
+    fl = sun_quad(S.cam, Ld)[2]
+    c = fl.mean(0) + [0, 0, .05]
+    v = c - P; d = np.sqrt((v * v).sum(-1)) + 1e-6
+    bounce = piecewise((np.clip((v * N).sum(-1) / d, 0, 1) / (1 + (d / 1.1) ** 2)).astype(f32), S.eid, .4, P, mat)
+    L = amb[..., None] * rgb(amb_col) * 1.3 + sky[..., None] * rgb(sky_col) * .75 + bounce[..., None] * rgb('#e8a070') * .9
+    # planes turn: tops take the room's light, fronts facing the camera (away from the window) sit back
+    Nn = S.f32('N')
+    form = (.80 + .14 * np.clip(Nn[..., 2], 0, 1) + .08 * np.clip(Nn[..., 0], 0, 1) - .06 * np.clip(-Nn[..., 1], 0, 1))
+    form = np.where(mat == M_CRATE, form - .04 * np.clip(-Nn[..., 1], 0, 1), form)
+    # the dado darkens toward the boards, where the room's light does not reach
+    st = (mat == M_STONE) | (mat == M_MORTAR)
+    form = np.where(st, form * (.82 + .18 * np.clip(P[..., 2] / Z_DADO, 0, 1)), form)
+    L = L * form[..., None]
+    img = A * L + A * sun[..., None] * rgb(sun_col) * 1.2
+    img = _finish_plate(img, amb * .3 + sky * .5 + sun, .18)
+    # a winter morning room is full of light: the colours sit back a little in the bright air
+    g = img.mean(-1, keepdims=True)
+    img = 1 - (1 - (g + (img - g) * .85)) * (1 - rgb('#ecdcb4') * .16)
+    return img.astype(f32), sun.astype(f32)
