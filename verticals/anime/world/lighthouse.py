@@ -326,7 +326,8 @@ def _box(cam, at, house):
     return x0, y0, x1, y1
 
 
-def paint_tower(cam, palette='night', lamp=1.0, at=(0, 0, 0), light=None, seed=7, house=True, rail='all', masks=False, gouache=True, top_only=False, lens=True):
+def paint_tower(cam, palette='night', lamp=1.0, at=(0, 0, 0), light=None, seed=7, house=True, rail='all', masks=False, gouache=True, top_only=False, lens=True,
+                snow=0.0):
     pal = PAL[palette] if isinstance(palette, str) else palette
     if light is None:
         light = -cam.R[0] * .55 + (-cam.R[1]) * .55 - cam.R[2] * .25
@@ -338,6 +339,9 @@ def paint_tower(cam, palette='night', lamp=1.0, at=(0, 0, 0), light=None, seed=7
     p = _P(cam, at, pal, light, seed, box)
     p.top_only = top_only
     p.lens_on = lens
+    p.snow = float(snow)
+    if snow > 0:
+        p.rs = np.random.default_rng(seed + 977)       # snow draws its own dice: the stones stay the same with or without it
     if top_only: p.pxm = float(cam.scale(p.A + (0, 0, Z_LAMP)))
     hp = np.asarray(at, float) + (HOUSE_AT[0], HOUSE_AT[1], 0)
     house_front = house and np.linalg.norm(cam.eye[:2] - hp[:2]) < np.linalg.norm(cam.eye[:2] - p.A[:2])
@@ -392,6 +396,7 @@ def _tower(p, lamp, rail):
     lim = p.vis(3.2)
     top = np.vstack([p.ring(Z_PLINTH + .06, 3.22), p.ring(Z_PLINTH - .08, 3.2)[::-1]])
     p.fill(top, p.col(st, p.shade(np.array([0, 0, 1.])) - .05, .01))
+    if p.snow: _snow_ring(p, Z_PLINTH + .06, 3.22, .16)
     # shaft
     def band_of(z):
         return any(a - .02 <= z <= b + .02 for a, b in BANDS)
@@ -468,6 +473,7 @@ def _tower(p, lamp, rail):
         q = np.array([p.T(a, Z_CORN, R_DECK), p.T(b, Z_CORN, R_DECK), p.T(b, Z_DECK, R_DECK), p.T(a, Z_DECK, R_DECK)])
         p.fill(q, p.col(st, edge_lit((a + b) / 2) + .04, .02))
     p.line(p.ring(Z_DECK, R_DECK + .01), max(.8, px * .05), p.col(st, .95, .01), .7)
+    if p.snow: _snow_ring(p, Z_DECK, R_DECK + .02, .20, top=p.ez > Z_DECK)
     # railing, far half
     if rail != 'none':
         _railing(p, back=True)
@@ -548,6 +554,7 @@ def _top(p, lamp):
     _lantern(p, lamp)
     # dome
     _dome(p)
+    if getattr(p, 'snow', 0): _snow_dome(p)
 
 
 def _weather(p, win):
@@ -969,6 +976,8 @@ def _railing(p, back):
                 if z == Z_RAIL[-1]:
                     hi = mix(iron, rgb(pal['iron_hi']), .8)
                     p.line(P + [0, -wv * .35], wv * .4, hi, .6, (0, 0), ink=True)
+                    if getattr(p, 'snow', 0):          # a soft line of snow along the top rail
+                        p.line(P + [0, -wv * .9], wv * (1.1 + .5 * p.snow), _snow_col(p, .75), .9, (.3, .3), ink=True)
 
 
 # ------------------------------------------------------------------ the keeper's cottage
@@ -1072,12 +1081,147 @@ def _house(p, lamp):
             p.line(S(np.array([e0 + (ridge0 - e0) * t0, e1_ + (ridge1 - e1_) * t0])), max(.5, p.pxm * .03), p.col(pal['roof'], max(0, v0 - .3)), .5, (0, 0))
         p.line(S(np.array([e0, e1_])), max(.7, p.pxm * .05), p.col(pal['roof'], max(0, v0 - .35)), .8, (0, 0))
     p.line(S(np.array([ridge0, ridge1])), max(.8, p.pxm * .07), p.col(pal['roof'], .8), .8, (.05, .05))
+    if getattr(p, 'snow', 0): _snow_roof(p, C, Lx, Dy, Hw, Hr, ov)
     # chimney on the gable end nearest the tower, a little smoke is the shot's business
     ch = [C(-Lx / 2 + .25, -.3, 3.2), C(-Lx / 2 + .8, -.3, 3.2), C(-Lx / 2 + .8, -.3, 4.5), C(-Lx / 2 + .25, -.3, 4.5)]
     p.fill(S(np.array(ch)), p.col(st, p.shade(-ey) - .05, .02))
     cap = [C(-Lx / 2 + .18, -.35, 4.45), C(-Lx / 2 + .87, -.35, 4.45), C(-Lx / 2 + .87, -.35, 4.6), C(-Lx / 2 + .18, -.35, 4.6)]
     p.fill(S(np.array(cap)), p.col(st, .3, .02))
+    if getattr(p, 'snow', 0):
+        _snow_heap(p, C(-Lx / 2 + .16, -.36, 4.6), C(-Lx / 2 + .89, -.36, 4.6), .16)
 
+
+
+# ------------------------------------------------------------------ winter: snow lying on the tower and the cottage
+# paint_tower(..., snow=s) with s in 0..1 (1 = a thick winter's fall).  Snow draws from its own dice (p.rs), so the
+# stones, slates and glass are the same with or without it.  A palette may carry its own 'snow' ramp (dark -> bright).
+SNOW = ['#3a3c74', '#55588e', '#7c7eb4', '#b4b4dc', '#d8d6ee', '#eeecf8']
+HOUSE_DIM = (4.4, 3.0, 2.5, 3.9)       # the cottage as _house builds it: length (x), depth (y), wall height, ridge height
+HOUSE_DOOR = (2.1, .85, 1.85)          # its front door: offset from the front wall's west end, width, height
+
+
+def house_door_world(at=(0, 0, 0)):
+    """the cottage's front door (on the long wall facing -Y): world points of its sill at the hinge (west) and the
+    latch (east) side, its height, and the unit vector it swings toward when it opens inward (+Y)"""
+    Lx, Dy, _, _ = HOUSE_DIM
+    o = np.asarray(at, float) + (HOUSE_AT[0] - Lx / 2, HOUSE_AT[1] - Dy / 2, -.15)
+    u, w, h = HOUSE_DOOR
+    return dict(hinge=o + (u, 0, 0), latch=o + (u + w, 0, 0), height=h, inward=np.array([0, 1., 0]), width=w)
+
+
+def _snow_col(p, v, j=.02):
+    pal = p.pal.get('snow', SNOW)
+    v = float(np.clip(v + p.rs.normal(0, j), 0, 1))
+    c = plants.pick(pal, np.array([v]))
+    return jit_color(c, p.rs, .002, .006, .008)[0]
+
+
+def _snow_v(p, n):
+    """the value of snow facing n: the lit side pale lavender-rose, the side away blue-violet"""
+    n = np.asarray(n, float); n = n / (np.linalg.norm(n) + 1e-9)
+    lam = max(0., float(n @ p.L))
+    return .26 + .58 * lam ** .8 + .14 * max(0., n[2])
+
+
+def _lumps(p, n, amp=1.0, k=3):
+    """smooth random wobble 0..~1 over n samples (soft heaps, never a ruler line)"""
+    t = np.linspace(0, 1, n)
+    out = np.zeros(n)
+    for i in range(k):
+        out += np.sin(t * (3 + 5 * i) * p.rs.uniform(.7, 1.3) + p.rs.uniform(0, 6.3)) / (1 + i)
+    return .5 + .5 * amp * out / 1.8
+
+
+def _snow_ring(p, z, R, h, top=False):
+    """snow lying along a round ledge at height z (the plinth lip, the gallery deck): a lumpy band seen from below,
+    the whole ledge top when the camera looks down on it"""
+    h = h * (.5 + .5 * p.snow)
+    lim = p.vis(R) + .02
+    n = 56
+    ths = np.linspace(-lim, lim, n)
+    hh = h * (.55 + .7 * _lumps(p, n))
+    if top:
+        t = np.linspace(-math.pi, math.pi, 90, endpoint=False)
+        p.fill(p.T(t, z + h * .6, R - .02), _snow_col(p, _snow_v(p, (0, 0, 1.)) - .04))
+    for i in range(n - 1):
+        a, b = ths[i], ths[i + 1]
+        q = np.array([p.T(a, z - .01, R), p.T(b, z - .01, R), p.T(b, z + hh[i + 1], R - .04), p.T((a + b) / 2, z + (hh[i] + hh[i + 1]) / 2 + .02, R - .04), p.T(a, z + hh[i], R - .04)])
+        nrm = p.ncyl((a + b) / 2) * .55 + np.array([0, 0, .8])
+        p.fill(q, _snow_col(p, _snow_v(p, nrm)))
+    # the lit crest and the shadowed underside of the band
+    crest = np.array([p.T(t_, z + hh[i] + .01, R - .04) for i, t_ in enumerate(ths)])
+    p.line(crest, max(.5, p.pxm * .035), _snow_col(p, .92), .6, (.2, .2))
+    low = np.array([p.T(t_, z + .005, R + .005) for t_ in ths])
+    p.line(low, max(.5, p.pxm * .03), _snow_col(p, .12), .45, (.2, .2))
+
+
+def _snow_dome(p):
+    """a cap of snow on the dome's upper, gentler slope, thinning to a ragged edge where the copper steepens; a line of
+    it along the eave ring"""
+    z0 = Z_DOME + .30 * (Z_TOP - Z_DOME)
+    thk = .05 + .07 * p.snow
+    lim0 = p.vis(R_dome(z0)) + .01
+    n = 44
+    ths = np.linspace(-lim0, lim0, n)
+    edge = z0 + (Z_TOP - Z_DOME) * .22 * (_lumps(p, n, 1.2, 4) - .5)
+    def dn(th, z):
+        dr = (R_dome(z + .05) - R_dome(z - .05)) / .1
+        return p.ncyl(th) / math.hypot(1, dr) + np.array([0, 0, -dr / math.hypot(1, dr)])
+    for i in range(n - 1):
+        a, b = ths[i], ths[i + 1]
+        za = np.linspace(edge[i], Z_TOP - .02, 8); zb = np.linspace(edge[i + 1], Z_TOP - .02, 8)
+        A = [p.T(float(np.clip(a, -p.vis(R_dome(z)), p.vis(R_dome(z)))), z, R_dome(z) + thk) for z in za]
+        B = [p.T(float(np.clip(b, -p.vis(R_dome(z)), p.vis(R_dome(z)))), z, R_dome(z) + thk) for z in zb[::-1]]
+        zm = (edge[i] + Z_TOP) / 2
+        p.fill(np.array(A + B), _snow_col(p, _snow_v(p, dn((a + b) / 2, zm)) + .02))
+    # a crisp lower lip, shadowed under the overhang
+    lip = np.array([p.T(t_, edge[i] - .02, R_dome(edge[i]) + thk * .6) for i, t_ in enumerate(ths)])
+    p.line(lip, max(.5, p.pxm * .04), _snow_col(p, .14), .55, (.3, .3))
+    _snow_ring(p, Z_DOME + .05, 1.73, .10)
+
+
+def _snow_roof(p, C, Lx, Dy, Hw, Hr, ov):
+    """the cottage roof under snow: each slope covered to a soft, overhanging lip above the eave, a mound on the ridge"""
+    E = p.cam.eye; S = p.S
+    ridge0, ridge1 = C(-Lx / 2 - ov, 0, Hr), C(Lx / 2 + ov, 0, Hr)
+    up = np.array([0, 0, 1.])
+    thk = .10 + .12 * p.snow
+    for s in (-1, 1):
+        e0 = C(-Lx / 2 - ov, s * (Dy / 2 + ov), Hw - .22); e1_ = C(Lx / 2 + ov, s * (Dy / 2 + ov), Hw - .22)
+        n = np.cross(e1_ - e0, ridge0 - e0) * (-s); n = n / np.linalg.norm(n)
+        if n[2] < 0: n = -n
+        ctr = (e0 + e1_ + ridge0 + ridge1) / 4
+        if (E - ctr) @ n <= 0: continue
+        m = 30
+        u = np.linspace(0, 1, m)
+        lip = .03 + .07 * _lumps(p, m, 1.1, 4)
+        P = lambda uu, tt, k=0.: e0 + (e1_ - e0) * uu + (ridge0 - e0) * tt + n * k
+        low = [P(uu, -tt, thk * .8) - up * thk * .5 for uu, tt in zip(u, lip)]
+        high = [P(uu, 1.0, thk) + up * thk * .4 for uu in u[::-1]]
+        v = _snow_v(p, n)
+        p.fill(S(np.array(low + high)), _snow_col(p, v))
+        # a second, paler sheet where the slope catches the light more, broken into drifts
+        for j in range(5):
+            a = p.rs.uniform(0, .8); b = min(1., a + p.rs.uniform(.12, .35)); t0 = p.rs.uniform(.15, .7); t1 = min(1., t0 + p.rs.uniform(.12, .3))
+            q = np.array([P(a, t0, thk), P(b, t0 + p.rs.normal(0, .03), thk), P(b - .02, t1, thk), P(a + .03, t1, thk)])
+            p.c.fill(spl(S(q), closed=True, n=4), _snow_col(p, v + p.rs.choice([-.06, .05])), .45)
+        # lit crest of the lip and its blue shadow on the eave beneath
+        L1 = np.array([P(uu, -tt, thk * .8) - up * thk * .5 for uu, tt in zip(u, lip)])
+        p.line(S(L1 + up * thk * .35), max(.6, p.pxm * .05), _snow_col(p, min(1., v + .18)), .7, (.2, .2))
+        p.line(S(L1 - up * thk * .2), max(.6, p.pxm * .06), _snow_col(p, .1), .55, (.2, .2))
+    # the ridge mound
+    R = np.array([ridge0 + (ridge1 - ridge0) * t + up * thk * (.8 + .5 * w) for t, w in zip(np.linspace(0, 1, 24), _lumps(p, 24))])
+    p.line(S(R), max(.8, p.pxm * thk * 1.6), _snow_col(p, _snow_v(p, up) + .04), .95, (.15, .15))
+
+
+def _snow_heap(p, a, b, h):
+    """a small mound of snow on a ledge from world point a to b (the chimney cap)"""
+    up = np.array([0, 0, 1.])
+    t = np.linspace(0, 1, 12)
+    hh = h * (.5 + .5 * p.snow) * np.sin(np.pi * t) ** .6 * (.8 + .4 * _lumps(p, 12))
+    top = [a + (b - a) * tt + up * (hh_ + .01) for tt, hh_ in zip(t, hh)]
+    q = np.array([a - up * .02] + top + [b - up * .02])
+    p.fill(p.S(q), _snow_col(p, _snow_v(p, up)))
 
 def house_window_px(cam, at=(0, 0, 0)):
     """screen centre of the cottage's warm front window (for a glow in the shot)"""
