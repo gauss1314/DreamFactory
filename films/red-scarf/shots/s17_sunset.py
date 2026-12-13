@@ -15,7 +15,7 @@ FOCAL, HZ = 1000., 700.
 EYE = np.array([-6.0, 20.0, 4.0])
 TOWER_BEARING = float(np.degrees(np.arctan2(SS.ISLE_AT[1] - EYE[1], SS.ISLE_AT[0] - EYE[0])))
 LOOK = TOWER_BEARING + 30.0                 # the tower ~ 30 deg right of the centre of the picture
-V = SS.IslandView(KEY, 'a', 'sunset', EYE, LOOK, FOCAL, HZ, sun_off=40., ver='v2',
+V = SS.IslandView(KEY, 'a', 'sunset', EYE, LOOK, FOCAL, HZ, sun_off=40., ver='v4',
                   banks=((1250, 560, 1500, 120, 71, dict(tiers=2, levels=2, n=6)), (330, 520, 900, 90, 72, dict(tiers=2, levels=2, n=5)),
                          (1750, 250, 700, 150, 73), (700, 160, 520, 110, 74)),
                   sky_seed=17, caps=.6, tower_pal=G.TPAL['sunset'])

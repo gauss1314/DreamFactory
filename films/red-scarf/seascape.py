@@ -34,8 +34,8 @@ PAL = {
                    sheen_sv=.42, sheen_sh=.10, sky_refl=.18),
     'sunset': dict(sky=[(0, '#5e5a90'), (.38, '#a86e98'), (.72, '#e08a78'), (1, '#f0b070')],
                    cloud=('#ffd8a8', '#f0a888', '#c07a8c', '#7a6290'), cloud_mist='#e0a08c', strata=('#ffcc98', '#f0a080', '#d08a88'),
-                   sea_near='#584a82', sea_mid='#6e5a8a', sea_far='#a8789a', haze='#e8a088',
-                   lit='#c890a0', trough='#3e3466', foam='#ffe8d0', glint='#ffd8a0', sun='#fff0c0', glow='#ffd8a0',
+                   sea_near='#6a5286', sea_mid='#7e628e', sea_far='#a8789a', haze='#e8a088',
+                   lit='#d49aa0', trough='#4a3866', foam='#ffe8d0', glint='#ffd8a0', sun='#fff0c0', glow='#ffd8a0',
                    sheen_sv=.55, sheen_sh=.085, sky_refl=.22),
 }
 
@@ -258,9 +258,21 @@ class SeaFX:
         x1, y1 = int(min(img.shape[1], xy[:, 0].max() + 70)), int(min(img.shape[0], xy[:, 1].max() + 20))
         if x1 <= x0 or y1 <= y0: return img
         cv = Canvas(y1 - y0, x1 - x0, layer=True, color=self.P['foam'])
-        # each cap: a main dab plus a smaller trailing flick downwind (the spray the wind tears off)
-        Pm = arcs(xy[:, 0] - x0, xy[:, 1] - y0, an * .2, L, (sdd % 7 - 3) * .08, K=4)
-        cv.strokes(Pm, th, rgb(self.P['foam']), op=np.clip(k * .9, 0, 1), dry=.35, seed=d + 3, shape='round', bristle=.05)
+        # each cap: a main dab plus a smaller trailing flick downwind (the spray the wind tears off).  A cap close to
+        # the eye is never one clean oval: it breaks into a few touches of uneven size along the crest
+        big = L > 20
+        mx, my, ma, mL, mt, mk, mb = [xy[~big, 0]], [xy[~big, 1]], [an[~big] * .2], [L[~big]], [th[~big]], [k[~big]], [(sdd[~big] % 7 - 3) * .08]
+        if big.any():
+            for j in range(4):
+                u = ((sdd[big] * (j + 3) * 2654435761) % 1000) / 1000.
+                v = ((sdd[big] * (j + 7) * 40503) % 1000) / 1000.
+                keep = (j == 0) | (v > .25)
+                mx.append((xy[big, 0] + (u - .5) * L[big] * 1.1)[keep]); my.append((xy[big, 1] + (v - .5) * th[big] * .8)[keep])
+                ma.append((an[big] * .2 + (u - .5) * .3)[keep]); mL.append((L[big] * (.25 + .3 * v))[keep])
+                mt.append((th[big] * (.45 + .4 * u))[keep]); mk.append((k[big] * (.6 + .4 * v))[keep]); mb.append(((u - .5) * .4)[keep])
+        mx, my, ma, mL, mt, mk, mb = [np.concatenate(q) for q in (mx, my, ma, mL, mt, mk, mb)]
+        Pm = arcs(mx - x0, my - y0, ma, mL, mb, K=4)
+        cv.strokes(Pm, mt, rgb(self.P['foam']), op=np.clip(mk * .85, 0, 1), dry=.4, seed=d + 3, shape='round', bristle=.06)
         sel = (sdd % 3 == 0) & (k > .3)
         if sel.any():
             dxs = np.sign(self.drift @ self.rh) * -1
@@ -344,33 +356,45 @@ class BoatRun:
         return float(sx + self.ox), float(sy + self.oy), float(p['scale'])
 
     def wake(self, img, f):
+        """the boat's wake: two spreading arms of broken foam and the churned water behind the stern, every mark its
+        own length, tilt, weight and gap (no chain of equal ticks); the marks are tied to the water (each sits where
+        the boat was `age` seconds ago), so they hold still and thin out instead of crawling"""
         cam = self.cam; d = (f // 2) * 2; t = d / FPS
         dx, dy = math.cos(self.hdg), math.sin(self.hdg); px_, py_ = -dy, dx
-        r = np.random.default_rng(self.seed + 7)
-        ages = np.linspace(.1, 10., 70); jit = r.normal(0, 1, (2, len(ages)))
+        # marks are laid at fixed moments of the run (world-tied): the k-th mark was dropped at time k*step
+        step = .16
+        k1 = int(math.floor(t / step))
+        ks = np.arange(k1 - 40, k1 + 1)
         P = []; WD = []; OP = []
-        for si, s in enumerate((-1, 1)):
-            for i, a in enumerate(ages):
-                X, Y = self.at(t - a); X -= dx * 4.2; Y -= dy * 4.2
-                off = s * (.8 + a * 1.0)
-                cx, cy = X + px_ * off, Y + py_ * off
-                L = 1.0 + a * .4
-                ang = self.hdg + math.pi + s * math.radians(55 + 8 * jit[si, i])
+        for k in ks:
+            t0 = k * step
+            a = t - t0
+            if a < .05 or a > 6.4: continue
+            rk = np.random.default_rng((self.seed * 7919 + int(k) * 104729) & 0x7fffffff)
+            X, Y = self.at(t0); X -= dx * 4.2; Y -= dy * 4.2
+            for s in (-1, 1):
+                if rk.random() < .45: continue                  # gaps: the arm is lace, not a rope
+                off = s * (.7 + a * rk.uniform(.7, 1.15))
+                cx, cy = X + px_ * off + dx * rk.normal(0, .5), Y + py_ * off + dy * rk.normal(0, .5)
+                L = (.6 + a * .35) * rk.uniform(.4, 1.3)
+                ang = self.hdg + math.pi + s * math.radians(rk.uniform(35, 75))
                 q = np.array([[cx - math.cos(ang) * L * .5, cy - math.sin(ang) * L * .5, 0], [cx, cy, 0], [cx + math.cos(ang) * L * .5, cy + math.sin(ang) * L * .5, 0]])
                 S, z = cam.project(q)
                 if (z < 2).any(): continue
+                bend = rk.normal(0, .15) * np.array([0, 1])
+                P.append(np.vstack([S[0], (S[0] + S[1]) / 2 + bend * 2, S[1], (S[1] + S[2]) / 2 + bend, S[2]]) + np.array([self.ox, self.oy]))
+                WD.append(max(.5, float(cam.f / z[1]) * rk.uniform(.08, .2)))
+                OP.append(float(np.exp(-a / 2.6) * rk.uniform(.35, .8)))
+            if a < 3.0 and rk.random() < .6:
+                # the churn straight behind the stern: soft broken dabs, wider and fainter with age
+                X2 = X - dx * .4 + px_ * rk.normal(0, .25 + a * .15); Y2 = Y - dy * .4 + py_ * rk.normal(0, .25 + a * .15)
+                L = rk.uniform(.4, 1.1)
+                q = np.array([[X2 - dx * L, Y2 - dy * L, 0], [X2, Y2, 0], [X2 + dx * L, Y2 + dy * L, 0]])
+                S, z = cam.project(q)
+                if (z < 2).any(): continue
                 P.append(np.vstack([S[0], (S[0] + S[1]) / 2, S[1], (S[1] + S[2]) / 2, S[2]]) + np.array([self.ox, self.oy]))
-                WD.append(max(.6, float(cam.f / z[1]) * (.18 + .03 * a) * .6))
-                OP.append(float(np.exp(-a / 4.0) * .8))
-        for i, a in enumerate(ages[:22]):
-            if r.random() < .35: continue                     # the churned water behind the stern: broken dabs, not a rope
-            X, Y = self.at(t - a); X -= dx * 4.6; Y -= dy * 4.6
-            q = np.array([[X - dx * .7, Y - dy * .7, 0], [X, Y, 0], [X + dx * .7, Y + dy * .7, 0]])
-            S, z = cam.project(q)
-            if (z < 2).any(): continue
-            P.append(np.vstack([S[0], (S[0] + S[1]) / 2, S[1], (S[1] + S[2]) / 2, S[2]]) + np.array([self.ox, self.oy]))
-            WD.append(max(.6, float(cam.f / z[1]) * (.35 + .05 * a)))
-            OP.append(float(np.exp(-a / 1.1) * .55))
+                WD.append(max(.6, float(cam.f / z[1]) * rk.uniform(.15, .35)))
+                OP.append(float(np.exp(-a / .9) * rk.uniform(.3, .6)))
         if not P: return img
         P = np.array(P, f32)
         x0, y0 = int(max(0, P[..., 0].min() - 10)), int(max(0, P[..., 1].min() - 10))
@@ -378,7 +402,7 @@ class BoatRun:
         if x1 <= x0 or y1 <= y0: return img
         col = PAL[self.tod]['foam']
         cv = Canvas(y1 - y0, x1 - x0, layer=True, color=col)
-        cv.strokes(P - np.array([x0, y0], f32), np.array(WD), rgb(col), op=np.clip(np.array(OP), 0, 1), dry=.3, seed=7, shape='round', bristle=.05)
+        cv.strokes(P - np.array([x0, y0], f32), np.array(WD), rgb(col), op=np.clip(np.array(OP), 0, 1), dry=.45, seed=7, shape='taper', bristle=.06)
         img[y0:y1, x0:x1] = comp.over(img[y0:y1, x0:x1], cv.layer())
         return img
 
