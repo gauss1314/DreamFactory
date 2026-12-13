@@ -270,13 +270,14 @@ def footprints(img, prints, f, scale, light_dir=(-.6, -.8)):
     sh, hi = rgb('#55588e'), rgb('#e4e0f4')
     for (x, y, fd, side, facing) in sel:
         rr = np.random.default_rng(int(x * 7 + y * 13) & 0xffff)
-        L = scale * .085 * rr.uniform(.9, 1.1); Wd = L * .55
+        L = scale * .095 * rr.uniform(.9, 1.1); Wd = L * .62
         t = np.linspace(0, 2 * math.pi, 14, endpoint=False)
-        sq = .36                                   # seen from low: an oval squashed in depth
-        P = np.c_[x + L * np.cos(t) * (1 + .12 * np.cos(2 * t)), y + Wd * sq * np.sin(t)]
-        c.fill(P, mix(sh, rgb('#7c7eb4'), .35), .75)
-        floor = np.c_[x + L * .78 * np.cos(t), y + Wd * sq * .7 * np.sin(t) - Wd * sq * .15]
-        c.fill(floor, sh, .55)
+        sq = .48                                   # seen from low: an oval squashed in depth
+        jit = 1 + rr.uniform(-.08, .08, 14)
+        P = np.c_[x + L * np.cos(t) * (1 + .12 * np.cos(2 * t)) * jit, y + Wd * sq * np.sin(t) * jit]
+        c.fill(spl(P, closed=True, n=3), mix(sh, rgb('#7c7eb4'), .25), .85)
+        floor = np.c_[x + L * .74 * np.cos(t), y + Wd * sq * .62 * np.sin(t) - Wd * sq * .22]
+        c.fill(spl(floor, closed=True, n=3), rgb('#3e4078'), .7)
         # toes: three little dents at the leading end
         for k in (-1, 0, 1):
             tx = x + facing * L * .95; ty = y + k * Wd * sq * .45

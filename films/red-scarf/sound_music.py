@@ -63,9 +63,9 @@ def m_s1(C):
     o, a, b, E, ep = ctx(C, 's1')
     L = E['s1.lampon']
     # far violin harmonics, as on the first night: Bb5, then Eb6
-    S(o, 'vn1', [(a + .8, b - a + 2.5, K('Bb5'), (.05, .14), dict(art='harm'))], -16, 1101, n=6, sord=True, art='harm', ep=ep,
+    S(o, 'vn1', [(a + .8, b - a + 2.5, K('Bb5'), (.05, .14), dict(art='harm'))], -10, 1101, n=6, sord=True, art='harm', ep=ep,
       expr=[(a + .6, -30), (a + 3.0, -8), (a + 8.0, -3), (b + 2, -6)], tail=.6)
-    S(o, 'vn2', [(L + 1.6, b - L + 1.0, K('Eb6'), (.05, .12), dict(art='harm'))], -18, 1102, n=6, sord=True, art='harm', ep=ep,
+    S(o, 'vn2', [(L + 1.6, b - L + 1.0, K('Eb6'), (.05, .12), dict(art='harm'))], -13, 1102, n=6, sord=True, art='harm', ep=ep,
       expr=[(L + 1.4, -30), (L + 3.5, -8), (b + 2, -4)], tail=.6)
     # the cold: an open fifth, no third, very low and veiled
     S(o, 'vc', [(L + .7, b - L + 2.4, K('Eb2'), (.10, .16))], -14, 1103, n=4, sord=True, ep=ep, expr=[(L + .5, -40), (L + 3.0, -8), (b + 2, -2)], tail=.6)
@@ -81,7 +81,7 @@ def m_s1(C):
     piano(o, [(L, 'Bb4', .36, 3.4), (L + .004, 'Eb2', .20, 3.4), (L + .012, 'Bb2', .16, 3.2)] +
           [(t, m, v * .95, d + .1) for t, d, m, v in hd[1:3]] + [(hd[3][0], hd[3][2], .30, 4.2)] +
           [(t1, 'Eb3', .15, 2.4), (t1 + .02, 'Bb3', .13, 2.3), (t1 + 2 * beat, 'Ab2', .15, 3.4), (t1 + 2 * beat + .02, 'Eb3', .12, 3.2)],
-          3.0, 1110, peds=((L - .15, .7), (t1 - .1, .6), (t1 + 2 * beat - .05, .6)))
+          -.5, 1110, peds=((L - .15, .7), (t1 - .1, .6), (t1 + 2 * beat - .05, .6)))
     return o.pack()
 
 
@@ -117,8 +117,8 @@ def m_s3(C):
     for nm, m, sd in (('vn1', 'C6', 1301), ('vn1', 'Db6', 1302), ('vn2', 'G5', 1303), ('vla', 'Ab4', 1304)):
         S(o, nm, [(a - .1, hs - a + .05, K(m), (.18, .32), dict(art='trem'))], -14, sd, n=5, art='trem', bright=1.5, ep=ep, expr=ex, tail=.05)
     # the hiss: a pizzicato jolt, low
-    PZ(o, 'vc', [(hs + .01, (K('C2'), K('G2')), .9)], -9, 1305, ep=ep)
-    PZ(o, 'cb', [(hs + .01, K('C1'), .9)], -8, 1306, ep=ep)
+    PZ(o, 'vc', [(hs + .01, (K('C2'), K('G2')), .9)], -13, 1305, ep=ep)
+    PZ(o, 'cb', [(hs + .01, K('C1'), .9)], -12, 1306, ep=ep)
     # after: the cold returns, with the chick's shiver in the high piano
     S(o, 'vla', [(hs + .8, b - hs, K('Eb4'), (.08, .14), dict(art='trem'))], -16, 1307, n=4, art='trem', sord=True, ep=ep,
       expr=[(hs + .6, -40), (hs + 2.0, -10), (b, -12)], tail=.3)
@@ -148,10 +148,10 @@ def m_s4(C):
     S(o, 'vla', [(wr, b - wr + .3, K('G4'), (.5, .38))], -5, 1410, ep=ep, expr=ex, tail=.6)
     S(o, 'vc', [(wr, b - wr + .3, K('Eb3'), (.6, .4))], -3, 1411, ep=ep, expr=ex, tail=.6)
     S(o, 'vc', [(wr, b - wr + .3, K('Bb2'), (.55, .35))], -6, 1412, n=5, ep=ep, expr=ex, tail=.6)
-    S(o, 'cb', [(wr, b - wr + .3, K('Eb2'), (.6, .4))], -4, 1413, ep=ep, expr=ex, tail=.6)
+    S(o, 'cb', [(wr, b - wr + .3, K('Eb2'), (.6, .4))], -7, 1413, ep=ep, expr=ex, tail=.6)
     piano(o, [(wr, 'Eb2', .34, 3.5), (wr + .006, 'Bb2', .30, 3.5), (wr + .012, 'G3', .28, 3.4), (wr + .02, 'F4', .22, 3.0), (wr + .03, 'Bb4', .22, 3.0)],
-          4.0, 1414, peds=((wr - .08, .6),))
-    harp(o, [(wr + .015 + i * .06, K(m), .5 - .02 * i) for i, m in enumerate(['Eb2', 'Bb2', 'Eb3', 'G3', 'Bb3', 'F4', 'G4', 'Bb4', 'Eb5'])], 0, 1415, ep=ep)
+          1.0, 1414, peds=((wr - .08, .6),))
+    harp(o, [(wr + .015 + i * .06, K(m), .5 - .02 * i) for i, m in enumerate(['Eb2', 'Bb2', 'Eb3', 'G3', 'Bb3', 'F4', 'G4', 'Bb4', 'Eb5'])], -3, 1415, ep=ep)
     glock(o, [(wr + .55, K('G6'), .25)], -10, 1416, ep=ep, soft=True)
     # the chick looks out: the horn, very soft, sings the theme's head over the warm chord
     BRS(o, 'horn', [(t, d * .98, m - 12, v, dict(art='leg')) for t, d, m, v in theme_head(wr + 1.9, .75, 0, .42)], -9, 1417, n=1, ep=ep,
@@ -204,9 +204,9 @@ def m_s6(C):
     S(o, 'vn1', [(t0 + 2.3, gp - t0 - 2.4, K('C5'), (.2, .5), dict(art='trem'))], -10, 1611, n=8, art='trem', ep=ep, expr=ex, tail=.05)
     S(o, 'vn2', [(t0 + 2.3, gp - t0 - 2.4, K('F4'), (.2, .5), dict(art='trem'))], -11, 1612, n=8, art='trem', ep=ep, expr=ex, tail=.05)
     # gulp: the bassoon slides down with it, the basses pluck under it
-    WD(o, 'bsn', [(gp + .02, .1, K('Bb3'), .55), (gp + .12, .45, K('F2'), (.6, .3), dict(glide=.16))], -3, 1613, ep=ep)
-    PZ(o, 'cb', [(gp + .03, K('F1'), .8)], -4, 1614, ep=ep)
-    hit(o, 'timp', gp + .03, timp(K('F2'), .35, 1615, 1.4), -12, ep=ep)
+    WD(o, 'bsn', [(gp + .02, .1, K('Bb3'), .55), (gp + .12, .45, K('F2'), (.6, .3), dict(glide=.16))], -6, 1613, ep=ep)
+    PZ(o, 'cb', [(gp + .03, K('F1'), .8)], -9, 1614, ep=ep)
+    hit(o, 'timp', gp + .03, timp(K('F2'), .35, 1615, 1.4), -17, ep=ep)
     # the otter blinks; then laughs: the motif's tail, quick and high, and a plucked B-flat chord
     WD(o, 'fl', [(gp + .9, 1.1, K('A5'), (.18, .14))], -10, 1616, ep=ep)
     lt = gp + 2.1
@@ -238,7 +238,7 @@ def m_s7(C):
         t += bar
         k += 1
     harp(o, hp_notes, -6, 1701, ep=ep)
-    for nm, m1, m2, g, s_ in (('vn2', 'G4', 'Ab4', -16, 1702), ('vla', 'Eb4', 'Eb4', -16, 1703), ('vc', 'Eb3', 'Ab2', -16, 1704)):
+    for nm, m1, m2, g, s_ in (('vn2', 'G4', 'Ab4', -12, 1702), ('vla', 'Eb4', 'Eb4', -12, 1703), ('vc', 'Eb3', 'Ab2', -12, 1704)):
         nts = []
         t = max(first, a - .2)
         q = 0
@@ -266,8 +266,8 @@ def m_s8(C):
     for q, (t, (nm, ms)) in enumerate(zip(starts, chords)):
         d = (starts[q + 1] if q + 1 < len(starts) else b + .4) - t
         for j, m in enumerate(ms):
-            o.put('music', t, bowed_bar(K(m), d, .12, 1800 + q * 10 + j), -20, p=-.4 + .27 * j, room='stage', wet=-8, ep=ep)
-    S(o, 'vla', [(a - .2, b - a + .4, K('Eb3'), (.08, .1))], -18, 1820, n=4, sord=True, ep=ep, tail=.4)
+            o.put('music', t, bowed_bar(K(m), d, .12, 1800 + q * 10 + j), -11, p=-.4 + .27 * j, room='stage', wet=-8, ep=ep)
+    S(o, 'vla', [(a - .2, b - a + .4, K('Eb3'), (.08, .1))], -11, 1820, n=4, sord=True, ep=ep, tail=.4)
     # the wing mends: the flute remembers the motif's first three notes, slowly
     if drips:
         t0 = drips[-1] + .45
@@ -294,23 +294,23 @@ def m_s9(C):
     # the jump: up the scale, then hanging in the air on a high tremolo with a timpani roll under it
     run = ['Eb5', 'F5', 'G5', 'Ab5', 'Bb5', 'C6', 'D6', 'Eb6']
     rn = [(jp + .02 + k * .1, .1, K(m), .45 + .03 * k) for k, m in enumerate(run)]
-    WD(o, 'fl', rn, -10, 1908, ep=ep)
-    WD(o, 'cl', [(t, d, m - 12, v) for t, d, m, v in rn], -11, 1909, ep=ep)
+    WD(o, 'fl', rn, -13, 1908, ep=ep)
+    WD(o, 'cl', [(t, d, m - 12, v) for t, d, m, v in rn], -14, 1909, ep=ep)
     S(o, 'vn1', [(jp + .82, ld - jp - .9, K('F6'), (.3, .5), dict(art='trem'))], -11, 1910, n=8, art='trem', ep=ep,
       expr=[(ld - .2, 0), (ld - .08, -40)], tail=.05)
     roll(o, 'timp', jp + 1.2, ld - .1, lambda v, s: timp(K('Bb1'), v, s, .8), .08, .3, -14, seed=1911, ep=ep)
     # the landing, on the otter's head: a plucked thump at the bottom of the orchestra
-    PZ(o, 'cb', [(ld + .01, K('Eb1'), 1.0)], -8, 1912, ep=ep)
-    PZ(o, 'vc', [(ld + .01, (K('Eb2'), K('Bb2')), .9)], -8, 1913, ep=ep)
-    WD(o, 'bsn', [(ld + .01, .22, K('Eb2'), .7, dict(art='stac'))], -2, 1914, ep=ep)
-    hit(o, 'timp', ld + .01, timp(K('Eb2'), .55, 1915, 1.6), -10, ep=ep)
-    hit(o, 'bd', ld + .01, bassdrum(.35, 1916), -12, ep=ep)
+    PZ(o, 'cb', [(ld + .01, K('Eb1'), 1.0)], -17, 1912, ep=ep)
+    PZ(o, 'vc', [(ld + .01, (K('Eb2'), K('Bb2')), .9)], -16, 1913, ep=ep)
+    WD(o, 'bsn', [(ld + .01, .22, K('Eb2'), .7, dict(art='stac'))], -6, 1914, ep=ep)
+    hit(o, 'timp', ld + .01, timp(K('Eb2'), .55, 1915, 1.6), -17, ep=ep)
+    hit(o, 'bd', ld + .01, bassdrum(.35, 1916), -20, ep=ep)
     # the scarf slides down over its eyes: the clarinet slides with it
     WD(o, 'cl', [(ld + .35 + k * .12, .12, K('Bb4') - k, .4 - .02 * k) for k in range(7)], -6, 1917, ep=ep)
     # and the chick, pleased with itself, sings the motif on the oboe; the last note is a question (it tilts its head)
     t0 = ld + 1.35
     WD(o, 'ob', gull_motif(t0, e8, K('Eb5'), .5), -5, 1918, ep=ep)
-    PZ(o, 'vc', [(t0 + 2 * e8, K('Eb2'), .45), (t0 + 4 * e8, K('Ab2'), .42), (t0 + 6 * e8, K('Bb1'), .42)], -10, 1919, ep=ep)
+    PZ(o, 'vc', [(t0 + 2 * e8, K('Eb2'), .45), (t0 + 4 * e8, K('Ab2'), .42), (t0 + 6 * e8, K('Bb1'), .42)], -15, 1919, ep=ep)
     PZ(o, 'vn2', [(t0 + 3 * e8, (K('G4'), K('Bb4')), .32), (t0 + 5 * e8, (K('Ab4'), K('C5')), .32)], -14, 1920, ep=ep)
     glock(o, [(t0 + 8 * e8 + .1, K('F7'), .3)], -12, 1921, ep=ep)
     return o.pack()
@@ -368,21 +368,22 @@ def m_s12(C):
     BRS(o, 'horn', [(a + 1.0, gu - a - 1.15, K('G3'), (.3, .7), dict(art='swell'))], -8, 2212, n=3, ep=ep)
     roll(o, 'timp', a + 2.4, gu - .12, lambda v, s: timp(K('G2'), v, s, 1.0), .1, .6, -8, seed=2213, ep=ep)
     # the gust: everything at once, then the cellos drive in C minor
-    crash(o, gu, -10, 2214, ep=ep)
-    hit(o, 'bd', gu, bassdrum(.8, 2215), -6, ep=ep)
-    hit(o, 'timp', gu, timp(K('C2'), .9, 2216, 2.0), -6, ep=ep)
-    BRS(o, 'horn', [(gu, .5, K('Ab3'), .85, dict(art='marc'))], -4, 2217, n=3, ep=ep)
-    BRS(o, 'tbn', [(gu, .5, K('C3'), .85, dict(art='marc'))], -6, 2218, n=2, ep=ep)
+    crash(o, gu, -16, 2214, ep=ep)
+    hit(o, 'bd', gu, bassdrum(.8, 2215), -14, ep=ep)
+    hit(o, 'timp', gu, timp(K('C2'), .9, 2216, 2.0), -12, ep=ep)
+    BRS(o, 'horn', [(gu, .5, K('Ab3'), .85, dict(art='marc'))], -9, 2217, n=3, ep=ep)
+    BRS(o, 'tbn', [(gu, .5, K('C3'), .85, dict(art='marc'))], -11, 2218, n=2, ep=ep)
     e8 = .25
     cel = []
     pat = ['C3', 'G2', 'C3', 'Eb3', 'D3', 'G2', 'C3', 'G2']
     t = gu + .5
     j = 0
-    while t < b + .3:
+    # the drive stops with the cut: nothing low may run into the lunge
+    while t < b - .12:
         cel.append((t, e8 * .85, K(pat[j % 8]), .5 + (.12 if j % 4 == 0 else 0), dict(art='marc' if j % 4 == 0 else 'spic')))
         t += e8
         j += 1
-    S(o, 'vc', cel, -4, 2219, art='spic', bright=1.15, ep=ep)
+    S(o, 'vc', cel, -8, 2219, art='spic', bright=1.15, ep=ep)
     S(o, 'vn1', [(gu + .05, b - gu, K('Eb6'), (.4, .55), dict(art='trem')), ], -10, 2220, n=10, art='trem', bright=1.3, ep=ep, tail=.2)
     S(o, 'vn2', [(gu + .05, b - gu, K('Ab5'), (.4, .55), dict(art='trem'))], -10, 2221, n=8, art='trem', bright=1.3, ep=ep, tail=.2)
     return o.pack()
@@ -393,26 +394,26 @@ def m_s13(C):
     o, a, b, E, ep = ctx(C, 's13')
     lg, gr = E['s13.lunge'], E['s13.grab']
     # the high strings keep the tremolo; nothing low before the lunge
-    S(o, 'vn1', [(a - .05, b - a + .3, K('Eb6'), (.55, .7), dict(art='trem'))], -9, 2301, n=10, art='trem', bright=1.35, ep=ep, tail=.2)
-    S(o, 'vn2', [(a - .05, gr - a, K('Ab5'), (.5, .6), dict(art='trem')), (gr, b - gr + .3, K('G5'), (.7, .7), dict(art='trem'))], -9, 2302, n=8, art='trem', bright=1.35, ep=ep, tail=.2)
+    S(o, 'vn1', [(a - .05, b - a - .02, K('Eb6'), (.55, .7), dict(art='trem'))], -9, 2301, n=10, art='trem', bright=1.35, ep=ep, tail=.04)
+    S(o, 'vn2', [(a - .05, gr - a, K('Ab5'), (.5, .6), dict(art='trem')), (gr, b - gr - .02, K('G5'), (.7, .7), dict(art='trem'))], -9, 2302, n=8, art='trem', bright=1.35, ep=ep, tail=.04)
     # the lunge: the bottom of the orchestra, all at once
-    hit(o, 'timp', lg, timp(K('C2'), 1.0, 2303, 2.2), -6, ep=ep)
-    hit(o, 'bd', lg, bassdrum(1.0, 2304), -6, ep=ep)
-    S(o, 'cb', [(lg, .45, K('C2'), (1.0, .7), dict(art='marc'))], 2, 2305, ep=ep, tail=.2)
-    S(o, 'vc', [(lg, .45, K('C3'), (1.0, .7), dict(art='marc'))], 0, 2306, ep=ep, tail=.2)
+    hit(o, 'timp', lg, timp(K('C2'), 1.0, 2303, 2.2), -10, ep=ep)
+    hit(o, 'bd', lg, bassdrum(1.0, 2304), -11, ep=ep)
+    S(o, 'cb', [(lg, .45, K('C2'), (1.0, .7), dict(art='marc'))], -2, 2305, ep=ep, tail=.2)
+    S(o, 'vc', [(lg, .45, K('C3'), (1.0, .7), dict(art='marc'))], -4, 2306, ep=ep, tail=.2)
     BRS(o, 'tbn', [(lg, .5, K('C2'), .95, dict(art='marc'))], -4, 2307, n=3, ep=ep)
     BRS(o, 'tuba', [(lg, .5, K('C1'), .9, dict(art='marc'))], -4, 2308, ep=ep)
     BRS(o, 'horn', [(lg + .02, .55, K('G3'), .9, dict(art='marc')), (gr, 1.6, K('Ab3'), (.95, .6), dict(art='marc'))], -3, 2309, n=4, ep=ep)
     # the grab: a cymbal and a sharp chord; then only the scarf in the paw, and the falling motif
-    crash(o, gr, -9, 2310, ep=ep)
+    crash(o, gr, -14, 2310, ep=ep)
     BRS(o, 'tpt', [(gr, .4, K('Db5'), .85, dict(art='marc'))], -6, 2311, n=2, ep=ep)
     hit(o, 'timp', gr, timp(K('Db2'), .85, 2312, 2.0), -7, ep=ep)
     e8 = .2
     fall = gull_motif(gr + .7, e8, K('C5'), .7, minor=True, arts={0: 'marc', 1: 'marc'})
     S(o, 'vla', [(t, d, m, v, op if op.get('art') == 'marc' else {}) for t, d, m, v, op in fall], -4, 2313, ep=ep, bright=1.2)
     WD(o, 'ob', [(t, d, m + 12, v, op) for t, d, m, v, op in fall], -6, 2314, ep=ep)
-    roll(o, 'timp', gr + 2.4, b - .05, lambda v, s: timp(K('C2'), v, s, 1.0), .2, .6, -8, seed=2315, ep=ep)
-    S(o, 'cb', [(gr + 1.0, b - gr - .7, K('C1'), (.3, .5), dict(art='trem'))], -6, 2316, n=4, art='trem', ep=ep, tail=.1)
+    roll(o, 'timp', gr + 2.4, b - .06, lambda v, s: timp(K('C2'), v, s, .35), .2, .6, -8, seed=2315, ep=ep)
+    S(o, 'cb', [(gr + 1.0, b - gr - 1.02, K('C1'), (.3, .5), dict(art='trem'))], -6, 2316, n=4, art='trem', ep=ep, tail=.04)
     return o.pack()
 
 
@@ -423,10 +424,10 @@ def m_s14(C):
     # a gasp: almost nothing until the fall
     S(o, 'cb', [(a - .2, b - a + .2, K('C1'), (.25, .5), dict(art='trem'))], -10, 2401, n=4, art='trem', ep=ep, tail=.05)
     # the fall: a cluster stabbed by trumpets, horns and violins
-    BRS(o, 'tpt', [(fa, .6, K('C5'), 1.0, dict(art='marc'))], -7, 2402, n=1, ep=ep)
-    BRS(o, 'tpt', [(fa, .6, K('Db5'), 1.0, dict(art='marc'))], -7, 2403, n=1, ep=ep)
+    BRS(o, 'tpt', [(fa, .6, K('C5'), 1.0, dict(art='marc'))], -5, 2402, n=1, ep=ep)
+    BRS(o, 'tpt', [(fa, .6, K('Db5'), 1.0, dict(art='marc'))], -5, 2403, n=1, ep=ep)
     BRS(o, 'horn', [(fa, .8, K('G4'), .95, dict(art='marc'))], -4, 2404, n=4, ep=ep)
-    piano(o, [(fa, 'C5', .7, 1.0), (fa + .004, 'Db5', .7, 1.0), (fa + .008, 'G4', .65, 1.0)], -3, 2405, felt=.3)
+    piano(o, [(fa, 'C5', .7, 1.0), (fa + .004, 'Db5', .7, 1.0), (fa + .008, 'G4', .65, 1.0)], -9, 2405, felt=.3)
     # and down: the violins fall chromatically two octaves, the harp after them, a roll swelling to the cut
     ds = []
     t = fa + .15
@@ -441,9 +442,9 @@ def m_s14(C):
     S(o, 'vn2', [(x, d, mm - 7, v, op) for x, d, mm, v, op in ds], -6, 2407, n=10, bright=1.2, ep=ep, tail=.05)
     up = gliss(fa + .3, b - .4, 'C3', 'C7', [0, 1, 3, 5, 7, 8, 10], .5, .3)
     harp(o, [(t, m, v) for (t, _, v), (_, m, _) in zip(up, up[::-1])], -2, 2408, ep=ep)
-    roll(o, 'timp', fa + .6, b - .02, lambda v, s: timp(K('C2'), v, s, 1.0), .15, .9, -6, seed=2409, ep=ep)
+    roll(o, 'timp', fa + .6, b - .02, lambda v, s: timp(K('C2'), v, s, 1.0), .15, .9, -10, seed=2409, ep=ep)
     sw = cymbal_roll(b - fa - .8, 2410)
-    o.put('music', fa + .8, sw * fade(sw.shape[1], .01, .02), -12, room='stage', wet=-10, ep=ep)
+    o.put('music', fa + .8, sw * fade(sw.shape[1], .01, .02), -15, room='stage', wet=-10, ep=ep)
     return o.pack()
 
 
@@ -462,7 +463,7 @@ def x16(C):
     cry = C['E']['s16.cry']
     end = C['S']['s17'][1]
     # breathe for the chick: the orchestra eases under its cry
-    return [(rise - 1.0, -14), (rise - .02, -10), (rise, 0), (cry - .5, 0), (cry - .05, -3.5), (cry + 1.2, -3), (cry + 2.0, 0),
+    return [(rise - 1.0, -14), (rise - .02, -10), (rise, 0), (cry - .5, 0), (cry - .1, -9), (cry + 1.3, -8), (cry + 2.4, 0),
             (rise + 13 * beat, 0), (rise + 15 * beat, -4), (end - 6, -8), (end, -12)]
 
 
@@ -517,11 +518,11 @@ def m_s16b(C):
     CH(o, 'B', [(t1 + x * b, d * b, K(bs) + 12, .85 if x < 12 else (.55, .2), dict(vowel='a')) for x, d, bs, v in HAR], -2, 3114, n=10, ep=ep, expr=X)
     # the downbeat as the chick clears the rail: everything at once
     for t, m, v in ((t1, 'Eb2', 1.0), (t1 + 3 * b, 'Ab2', .8), (t1 + 6 * b, 'C2', .7), (t1 + 9 * b, 'Ab2', .7), (t1 + 10.5 * b, 'Bb2', .75)):
-        hit(o, 'timp', t, timp(K(m), v, 3120 + int(t * 10), 2.4), -3, ep=ep)
+        hit(o, 'timp', t, timp(K(m), v, 3120 + int(t * 10), 2.4), -7, ep=ep)
     roll(o, 'timp', t1 + 10.5 * b + .1, t1 + 12 * b - .05, lambda v, s: timp(K('Bb1'), v, s, 1.2), .35, .55, -6, seed=3130, ep=ep)
-    hit(o, 'timp', t1 + 12 * b, timp(K('Eb2'), .6, 3131, 3.0), -2, ep=ep)
-    hit(o, 'bd', t1, bassdrum(1.0, 3132), -4, ep=ep)
-    hit(o, 'bd', t1 + 12 * b, bassdrum(.6, 3133), -3, ep=ep)
+    hit(o, 'timp', t1 + 12 * b, timp(K('Eb2'), .6, 3131, 3.0), -6, ep=ep)
+    hit(o, 'bd', t1, bassdrum(1.0, 3132), -8, ep=ep)
+    hit(o, 'bd', t1 + 12 * b, bassdrum(.6, 3133), -7, ep=ep)
     crash(o, t1, -10, 3134, ep=ep)
     crash(o, t1 + 12 * b, -12, 3135, ep=ep)
     a = C['S']['s16'][0]
@@ -549,7 +550,7 @@ def m_s17(C):
     # after the two blasts, the orchestra's horns answer with the theme's head, as the boat did in the first film
     t1 = h2 + 2.6
     hd = theme_head(t1, .72, 0, .62)
-    BRS(o, 'horn', [(t, d * .98, m - 12, v, dict(art='leg')) for t, d, m, v in hd] + [(t1 + 3 * .72, 1.8, K('Bb3'), (.55, .4), dict(art='leg'))], -2, 3220, n=4, ep=ep)
+    BRS(o, 'horn', [(t, d * .98, m - 12, v, dict(art='leg')) for t, d, m, v in hd] + [(t1 + 3 * .72, 1.8, K('Bb3'), (.55, .4), dict(art='leg'))], -5, 3220, n=4, ep=ep)
     BRS(o, 'tbn', [(t1, 3 * .72 + 1.8, K('Eb3'), (.4, .3))], -10, 3221, n=2, ep=ep)
     harp(o, [(t1 + i * .09, K(m), .35) for i, m in enumerate(['Eb2', 'Bb2', 'G3', 'Eb4', 'G4', 'Bb4'])], -4, 3222, ep=ep)
     return o.pack()
@@ -571,10 +572,10 @@ def m_s18(C):
     S(o, 'vla', [(ti, b - ti + .4, K('G4'), (.45, .35))], -6, 3310, ep=ep, expr=ex2, tail=.6)
     S(o, 'vc', [(ti, b - ti + .4, K('Eb3'), (.55, .4))], -4, 3311, ep=ep, expr=ex2, tail=.6)
     S(o, 'vc', [(ti, b - ti + .4, K('Bb2'), (.5, .35))], -7, 3312, n=5, ep=ep, expr=ex2, tail=.6)
-    S(o, 'cb', [(ti, b - ti + .4, K('Eb2'), (.55, .4))], -5, 3313, ep=ep, expr=ex2, tail=.6)
+    S(o, 'cb', [(ti, b - ti + .4, K('Eb2'), (.55, .4))], -7, 3313, ep=ep, expr=ex2, tail=.6)
     piano(o, [(ti, 'Eb2', .32, 3.0), (ti + .006, 'Bb2', .28, 3.0), (ti + .012, 'G3', .26, 3.0), (ti + .02, 'F4', .2, 2.8), (ti + .03, 'Bb4', .2, 2.8)],
-          4.0, 3314, peds=((ti - .08, .6),))
-    harp(o, [(ti + .015 + i * .06, K(m), .45 - .02 * i) for i, m in enumerate(['Eb2', 'Bb2', 'Eb3', 'G3', 'Bb3', 'F4', 'G4', 'Bb4', 'Eb5'])], -1, 3315, ep=ep)
+          1.0, 3314, peds=((ti - .08, .6),))
+    harp(o, [(ti + .015 + i * .06, K(m), .45 - .02 * i) for i, m in enumerate(['Eb2', 'Bb2', 'Eb3', 'G3', 'Bb3', 'F4', 'G4', 'Bb4', 'Eb5'])], -4, 3315, ep=ep)
     # the violins sing the theme's answer at last: F Eb C | Bb
     t1 = ti + 1.0
     S(o, 'vn1', [(t1, .7, K('F5'), .35), (t1 + .7, .7, K('Eb5'), .33), (t1 + 1.4, .7, K('C5'), .3), (t1 + 2.1, b - t1 - 1.8, K('Bb4'), (.32, .2))], -6, 3316, ep=ep, tail=.6)

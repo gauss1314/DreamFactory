@@ -95,7 +95,7 @@ def x_s3(C):
         if abs(t - hs) > .4:
             put(t, G.peep(3310 + k, 3500, .5, .14, -.1), -16, p=.05, room='sky', wet=-14)
     put(a + 1.25, G.ruffle(3315, .4, .5), -14, p=.0)
-    put(hs, G.hiss(3320, 1.0), -6, p=.0, room='sky', wet=-14)
+    put(hs, G.hiss(3320, 1.0), -12, p=.0, room='sky', wet=-14)
     put(hs + .05, G.ruffle(3321, .3, 1.0), -8, p=.05)
     # the lantern light swinging in from the right: its bail squeaks
     for k, t in enumerate((a + .5, hs + 1.2, hs + 2.6)):
@@ -110,13 +110,13 @@ def x_s4(C):
     o, put, a, b, E = ctx(C, 's4')
     sd, pk, wr = E['s4.setdown'], E['s4.peck'], E['s4.wrap']
     outside(put, C, 's4', a, b, 3401, [(a, .35), (a + 3, .45), (wr - 1, .3), (b, .35)], -7, sea=-6, sea_lp=900, snow=-3)
-    put(sd, G.lantern_on_rock(3410), -2, p=.25, room='sky', wet=-14)
+    put(sd, G.lantern_on_rock(3410), 1, p=.25, room='sky', wet=-14)
     # crouching in the snow, reaching out
     put(sd + .3, G.snow_step(3411, .5, soft=1.0), -8, p=.15, room='sky', wet=-14)
     put(sd + .55, G.snow_step(3412, .4, soft=1.0), -10, p=.1, room='sky', wet=-14)
     put(pk - .9, SX.fur(.6, 3413, 2200), -2, p=0.0)
     # the peck, the flinch, the shaken paw
-    put(pk, G.peck(3420, 1.0), -5, p=-.05, room='sky', wet=-16)
+    put(pk, G.peck(3420, 1.0), -8, p=-.05, room='sky', wet=-16)
     put(pk + .12, SX.whoosh(.3, [(0, 900), (.1, 2000), (.3, 700)], .8, [(0, 0), (.05, 1), (.3, 0)], .1, 3421) * .15, 0)
     put(pk + .2, G.snow_step(3422, .45, soft=1.0), -9, p=.15, room='sky', wet=-14)
     for k, t in enumerate((pk + .5, pk + .7)):
@@ -144,7 +144,7 @@ def x_s5(C):
             put(t + .15, G.lantern_bail(3550 + k, .6), -12, p=.2, room='sky', wet=-12)
     put(a + 1.9, G.peep(3560, 3100, .4, .18, -.1, .1), -18, p=.1, room='sky', wet=-14)
     # the door: shouldered open, warm light, and the stove inside
-    put(dr, G.door_open(3570, 1.0), -4, p=-.35, room='room', wet=-12)
+    put(dr, G.door_open(3570, 1.0), 2, p=-.35, room='room', wet=-12)
     put(dr + .4, env_gain(lp(G.stove(dr + .4, b + .02, 3571), 2500, 2), dr + .4, [(dr + .4, -30), (dr + 1.0, -6), (b, -4)]), -4, p=-.4, room='room', wet=-12)
     return o.pack()
 
@@ -153,7 +153,7 @@ def x_s5(C):
 def x_s6(C):
     o, put, a, b, E = ctx(C, 's6')
     tu, gp = E['s6.turn'], E['s6.gulp']
-    put(a, G.stove(a, b + .02, 3601, 1.0, avoid=(tu, gp)), -2, p=-.45, room='room', wet=-12)
+    put(a, G.stove(a, b + .02, 3601, 1.0, avoid=(tu, gp)), 1, p=-.45, room='room', wet=-12)
     w = SX.wind(a, b + .02, [(a, .4), (a + 4, .55), (b, .45)], 3602, whistle=.2, wf=(520, 700))
     put(a, lp(w, 500, 2), -10, room='room', wet=-8)
     # the otter shuffles closer, holding out the fish; the basket creaks as the chick turns away and back
@@ -181,7 +181,7 @@ def x_s7(C):
     # the otter oils the lamp between the passes of the beam
     p0 = ducks[0] + .6
     put(p0, FX.pour(1.8, 3710), -10, p=.1, room='room', wet=-11)
-    put(p0, FX.glug(3711, 470, .8), -6, p=.1, room='room', wet=-11)
+    put(p0, FX.glug(3711, 470, .8), -13, p=.1, room='room', wet=-11)
     # every time the beam comes round: its sweep past the glass, and the chick ducks its neck into the scarf
     for q, d in enumerate(ducks):
         put(d - .45, SX.whoosh(1.1, [(0, 600), (.45, 2400), (1.1, 700)], .9, [(0, 0), (.42, .8), (.5, 1.0), (1.1, 0)], [(0, .6), (1.1, -.6)], 3720 + q) * .03, 0, room='room', wet=-8)
@@ -194,10 +194,10 @@ def x_s8(C):
     o, put, a, b, E = ctx(C, 's8')
     drips = evs(E, 's8.drip')
     w = SX.wind(a, b + .02, [(a, .3), (a + 2, .45), (a + 4, .25), (b, .3)], 3801, whistle=.05)
-    put(a, lp(w, 900, 2), -12, room='room', wet=-8)
-    put(a, lp(G.stove(a, b + .02, 3802, .5, avoid=drips), 1800, 2), -14, p=.5, room='room', wet=-12)
+    put(a, lp(w, 900, 2), -4, room='room', wet=-8)
+    put(a, lp(G.stove(a, b + .02, 3802, .5, avoid=drips), 1800, 2), -6, p=.5, room='room', wet=-12)
     for q, t in enumerate(drips):
-        put(t, G.drip(3810 + q, 1.0, 1200 + 150 * q), -2, p=-.1 + .1 * q, room='room', wet=-12)
+        put(t, G.drip(3810 + q, 1.0, 1200 + 150 * q), -10, p=-.1 + .1 * q, room='room', wet=-12)
     return o.pack()
 
 
@@ -214,7 +214,7 @@ def x_s9(C):
     # flap: a flurry of wingbeats, both wings working now
     put(fp, G.flurry([0, .11, .22, .34, .45, .57], 3920, .35, 1.0, .35), 0, room='room', wet=-12)
     # the jump: the crate knocks, wings beat hard, carrying it across to the otter (right to left)
-    put(jp, G.crate_knock(3930, 1.0), 0, p=.35, room='room', wet=-12)
+    put(jp, G.crate_knock(3930, 1.0), -4, p=.35, room='room', wet=-12)
     put(jp + .05, G.flurry(list(np.arange(0, ld - jp - .15, .13)), 3931, .45, 1.0, 0.0), 0, room='room', wet=-12)
     # the landing on the otter's head: a soft thump in fur, feet gripping, the scarf sliding down
     n = ns(.25)
@@ -231,7 +231,7 @@ def x_s9(C):
 def x_s10(C):
     o, put, a, b, E = ctx(C, 's10')
     fk, cl = E['s10.flock'], E['s10.call']
-    outside(put, C, 's10', a, b, 4001, [(a, .5), (a + 3, .65), (a + 6, .5), (b, .6)], -6, sea=-6, sea_lp=1500, snow=-90, whistle=.12)
+    outside(put, C, 's10', a, b, 4001, [(a, .5), (a + 3, .65), (a + 6, .5), (b, .6)], -9, sea=-6, sea_lp=1500, snow=-90, whistle=.12)
     # seven gulls overhead, right to left, calling; the first on the moment, none on the chick's answer
     r = rng(4010)
     t = fk
@@ -239,7 +239,7 @@ def x_s10(C):
     while t < fk + 3.6:
         if abs(t - cl) > .45 or k == 0:
             p = .7 - 1.3 * (t - fk) / 3.6
-            put(t, FX.gull(4011 + k, r.uniform(1350, 1750), 1.0, int(r.integers(1, 3))), -8 if k == 0 else -12 - 2 * r.random(), p=p, room='sky', wet=-6)
+            put(t, FX.gull(4011 + k, r.uniform(1350, 1750), 1.0, int(r.integers(1, 3))), -10 if k == 0 else -15 - 2 * r.random(), p=p, room='sky', wet=-6)
         t += r.uniform(.35, .6)
         k += 1
     for q in range(5):
@@ -255,12 +255,12 @@ def x_s10(C):
 def x_s11(C):
     o, put, a, b, E = ctx(C, 's11')
     hn = E['s11.horn']
-    outside(put, C, 's11', a, b, 4101, [(a, .35), (b, .4)], -9, sea=0, sea_lp=2200, snow=-90,
+    outside(put, C, 's11', a, b, 4101, [(a, .35), (b, .4)], -7, sea=0, sea_lp=2200, snow=-90,
             waves=[(a + .3, .5, .5), (a + 1.9, .45, -.4), (hn + 1.0, .5, .2)])
     r = rng(4110)
     for k, t in enumerate((a + .5, a + 1.4, hn + .9, hn + 1.5)):
         put(t, lp(FX.gull(4111 + k, r.uniform(1400, 1700), .6, 2), 3500, 2), -26, p=-.3 + .2 * k, room='sky', wet=-4)
-    put(hn, lp(FX.horn(130.8, 1.0, 4120, rough=.2, release=.12, atk=.012), 1600, 2), -4, p=-.35, room='sky', wet=-4)
+    put(hn, lp(FX.horn(130.8, 1.0, 4120, rough=.2, release=.12, atk=.012), 1400, 2), -8, p=-.35, room='sky', wet=-3)
     return o.pack()
 
 
@@ -279,8 +279,8 @@ def x_s12(C):
     put(gu - 1.3, SX.fur(.5, 4231, 2000), -4, p=.3)
     # the gust: the scarf cracks taut, the wind tears past the rail, the chick is swept off flapping
     y, lead = G.scarf_snap(4240, .8, 1.0)
-    put(gu - lead, y, -7, p=-.3, room='sky', wet=-12)
-    put(gu + .1, G.flurry([0, .09, .2, .28, .4, .5, .63], 4241, .5, .9, -.4), -6, room='sky', wet=-10)
+    put(gu - lead, y, -10, p=-.3, room='sky', wet=-12)
+    put(gu + .1, G.flurry([0, .09, .2, .28, .4, .5, .63], 4241, .5, .9, -.4), -9, room='sky', wet=-10)
     put(gu, G.flutter(b - gu, 4242, [(0, 1.0), (b - gu, .7)], (10, 16)), -6, p=-.5, room='sky', wet=-12)
     return o.pack()
 
@@ -289,12 +289,12 @@ def x_s12(C):
 def x_s13(C):
     o, put, a, b, E = ctx(C, 's13')
     lg, gr = E['s13.lunge'], E['s13.grab']
-    outside(put, C, 's13', a, b, 4301, [(a, 1.0), (a + 1.5, 1.1), (b, .9)], -4, sea=-10, sea_lp=1500, snow=-90, whistle=.3)
+    outside(put, C, 's13', a, b, 4301, [(a, 1.0), (a + 1.5, 1.1), (b, .9)], -10, sea=-10, sea_lp=1500, snow=-90, whistle=.3)
     for k, t in enumerate((lg - .25, lg - .1, lg + .05)):
-        put(t, SX.paw(4310 + k, .7, 'stone', claws=True), -2, p=.4 - .15 * k, room='sky', wet=-14)
+        put(t, SX.paw(4310 + k, .7, 'stone', claws=True), -8, p=.4 - .15 * k, room='sky', wet=-14)
     put(lg - .05, SX.whoosh(.6, [(0, 600), (.2, 1600), (.6, 500)], .8, [(0, 0), (.12, 1), (.6, 0)], [(0, .4), (.6, -.3)], 4313) * .15, 0, room='sky', wet=-12)
     y, lead = G.scarf_snap(4320, .9, 1.0)
-    put(gr - lead, y, 2, p=-.25, room='sky', wet=-12)
+    put(gr - lead, y, -1, p=-.25, room='sky', wet=-12)
     put(gr + .05, G.flutter(b - gr, 4321, [(0, 1.0), (1.2, .8), (b - gr, .6)], (9, 14)), -4, p=-.25, room='sky', wet=-12)
     # the chick slips out of the scarf and away, wings flailing, falling out of hearing
     fl = G.flurry(list(np.arange(0, 1.6, .1)), 4330, .5, 1.0, -.3)
@@ -323,7 +323,7 @@ def x_s15(C):
     # the scarf's fringe and the whiskers in the wind, and nothing else
     put(a, G.flutter(b - a, 4510, [(0, .15), (b - a, .2)], (12, 18)), -20, p=.1, room='sky', wet=-14)
     # a shadow crosses its face: one big wingbeat going past, close, left to right
-    put(sh, G.flurry([0, .32], 4520, .9, 1.0, -.5), 4, room='sky', wet=-10)
+    put(sh, G.flurry([0, .32], 4520, .9, 1.0, -.5), 9, room='sky', wet=-10)
     put(sh + .5, SX.fur(.4, 4521, 2200), -6, p=.2)
     return o.pack()
 
@@ -371,8 +371,8 @@ def x_s18(C):
     outside(put, C, 's18', a, b, 4801, [(a, .45), (wv + .5, .6), (ti - .5, .4), (b, .35)], -6, sea=-8, sea_lp=1500, snow=-90)
     put(a + .3, SX.fur(.5, 4810, 1800), -6, p=.1)
     y, lead = G.scarf_snap(4820, .6, 1.0)
-    put(wv - lead, y, -8, p=.1, room='sky', wet=-12)
-    put(wv + .05, G.flutter(ti - wv - .5, 4821, [(0, 1.0), (ti - wv - 1.5, .9), (ti - wv - .5, 0)], (6, 9)), -4, p=.1, room='sky', wet=-12)
+    put(wv - lead, y, -11, p=.1, room='sky', wet=-12)
+    put(wv + .05, G.flutter(ti - wv - .5, 4821, [(0, 1.0), (ti - wv - 1.5, .9), (ti - wv - .5, 0)], (6, 9)), -9, p=.1, room='sky', wet=-12)
     put(ti - .3, G.wrap_cloth(1.2, 4830, .9), -2, p=.05, room='sky', wet=-14)
     put(ti + 1.1, G.wrap_cloth(.4, 4831, .7), -6, p=.05, room='sky', wet=-14)
     r = rng(4840)

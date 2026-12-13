@@ -106,7 +106,12 @@ def sun_dir(key):
 # +Y runs out toward the sea (south), +X to the right as we face the sea, z up.  The waterline is at Y = SEA_Y.
 SEA_Y = 9.0
 CREVICE = np.array([-1.27, 4.50, 0.0])        # the gull's hole: the mouth of the gap at the foot of the big rock
+CREVICE_W, CREVICE_H = .30, .40               # its mouth: wide and tall enough for a huddled young gull (0.28 m)
 LAMP_ROCK = (-.54, 3.83, .06)                 # a flat stone right of the crevice: centre x, y, top z
+# The tower in shore metres.  The shore faces south, so shore axes are the island's turned half a turn (shore +X is
+# west, +Y south); the tower foot is ~24 m west and 6 m inland, on the plateau 5 m above the beach.  The two beams
+# are opposite each other, so the half turn leaves world.beam_az as it is.
+TOWER_AT = (24.0, -6.0, 5.0)
 
 
 def shore_rocks():
@@ -132,10 +137,10 @@ def shore_rocks():
     return R
 
 
-def paint_set(cam, rocks, key, seed=3, light=None, slab=0., sizes=(7, 3.5, 1.8), tex=.05, cap_sizes=(5., 2.5), keep=.2, snowy=True, rim=.6, drape=(.10, .34), gain=1.0, dabs=0., thick=2.6, skirt=0., vmax=1.0):
+def paint_set(cam, rocks, key, seed=3, light=None, rock_light=None, slab=0., sizes=(7, 3.5, 1.8), tex=.05, cap_sizes=(5., 2.5), keep=.2, snowy=True, rim=.6, drape=(.10, .34), gain=1.0, dabs=0., thick=2.6, skirt=0., vmax=1.0):
     """rocks under snow through cam: island.paint_rocks (+ island.slabs when slab > 0), then snow.caps over them.
     -> premult RGBA"""
-    L, info = island.paint_rocks(cam, rocks, ROCK, light=light, seed=seed, sizes=sizes, tex=tex, wet=-.4, rim=rim, dabs=dabs)
+    L, info = island.paint_rocks(cam, rocks, ROCK, light=light if rock_light is None else rock_light, seed=seed, sizes=sizes, tex=tex, wet=-.4, rim=rim, dabs=dabs)
     # paint_rocks' joint lines are sized for rocks seen from afar; close up they spill past the stone: keep them in
     hm = np.zeros((cam.h, cam.w), np.uint8)
     for q in rocks:
@@ -151,48 +156,126 @@ def paint_set(cam, rocks, key, seed=3, light=None, slab=0., sizes=(7, 3.5, 1.8),
     return L
 
 
-def beach(cam, key, seed=5, x_range=(-12, 12), shade=None):
-    """the pebble beach under snow, from the camera out to the waterline: drifts (a world height field) lit from the
-    dusk sky, pebbles poking through near the water, the wet dark strand at the edge.
-    -> straight rgb, mask (H, W) where the beach is (in front of SEA_Y)"""
+def drifts(seed=5, x_range=(-12, 12), y_range=(-1, SEA_Y), dens=.28, scale=1.0):
+    """the snow's relief on the beach: wind-cut drifts, each a ridge with a sharp crest -- a long gentle back toward
+    the wind and a short steep lee -- on a few broad soft swells.  -> H_(X, Y) -> (h, dh/dx, dh/dy), and the crest
+    lines [(N, 3) world polylines] for their lit lips"""
+    r = np.random.default_rng(seed)
+    n = int((x_range[1] - x_range[0]) * (y_range[1] - y_range[0]) * dens / scale ** 2) + 4
+    cx = r.uniform(x_range[0], x_range[1], n); cy = r.uniform(y_range[0] + .5, y_range[1] - 1.2, n)
+    th = r.normal(.35, .45, n)                              # ridge direction (radians from +X)
+    L = r.uniform(.8, 3.2, n) * scale; a = r.uniform(.03, .08, n) * (L / 2 / scale) ** .4 * scale
+    sl, sw = r.uniform(.06, .14, n) * scale, r.uniform(.35, .8, n) * scale  # lee and windward lengths
+    bend = r.normal(0, .25, n)
+    m = n // 2
+    mx = r.uniform(x_range[0], x_range[1], m); my = r.uniform(*y_range, m); mr = r.uniform(1.2, 3.5, m) * scale; mh = r.uniform(.02, .06, m) * scale
+
+    def h_(X, Y):
+        h = np.zeros_like(X)
+        for i in range(n):
+            c, s_ = math.cos(th[i]), math.sin(th[i])
+            dx, dy = X - cx[i], Y - cy[i]
+            u = (c * dx + s_ * dy) / L[i]
+            sel = np.abs(u) < 1.2
+            if not sel.any(): continue
+            v = -s_ * dx + c * dy - bend[i] * L[i] * u * u
+            env = np.clip(1 - u * u, 0, 1) ** 1.5
+            prof = np.where(v > 0, np.exp(-v / sl[i]), np.exp(v / sw[i]))
+            h += np.where(sel, a[i] * env * prof, 0)
+        for i in range(m):
+            q = ((X - mx[i]) ** 2 + (Y - my[i]) ** 2) / mr[i] ** 2
+            h += mh[i] * np.exp(-q)
+        return h
+
+    def H_(X, Y):
+        e = .012
+        h = h_(X, Y)
+        return h, (h_(X + e, Y) - h_(X - e, Y)) / (2 * e), (h_(X, Y + e) - h_(X, Y - e)) / (2 * e)
+    crests = []
+    for i in range(n):
+        u = np.linspace(-.85, .85, 12)
+        c, s_ = math.cos(th[i]), math.sin(th[i])
+        v = bend[i] * L[i] * u * u
+        X = cx[i] + c * u * L[i] - s_ * v; Y = cy[i] + s_ * u * L[i] + c * v
+        Z = a[i] * np.clip(1 - u * u, 0, 1) ** 1.5 + .005
+        crests.append(np.c_[X, Y, Z])
+    H_.crests = crests
+    return H_
+
+
+def beach(cam, key, seed=5, x_range=(-12, 12), shade=None, drift=1.0):
+    """the pebble beach under snow, from the camera out to the waterline: drifts (a world height field of soft mounds)
+    lit from the dusk sky in three soft tones -- rose on the sides toward the afterglow, lavender on top, blue-violet in
+    the lee -- grains of light on the lit snow, the wet dark strand at the edge.
+    -> straight rgb, mask (H, W) where the beach is (in front of SEA_Y), Ys"""
     h, w = cam.h, cam.w
     X, Y, t = cam.uv((0, 0, 0), (1, 0, 0), (0, 1, 0))
-    ok = (t > 0) & (Y > .05) & (Y < SEA_Y + .6)
+    ok = (t > 0) & (Y > -1.5) & (Y < SEA_Y + .6)
     Xs = np.where(ok, X, 0).astype(f32); Ys = np.where(ok, Y, 0).astype(f32)
     r = np.random.default_rng(seed)
-    # drifts: smooth world-space bumps; the normal turns them toward or away from the light
-    def hf(Xa, Ya):
-        v = np.zeros_like(Xa)
-        for (a, kx, ky, ph) in ((.10, .7, .9, 1.0), (.05, 1.9, 1.3, 2.2), (.025, 3.7, 4.1, .3), (.012, 7.3, 6.1, 4.0)):
-            v += a * np.sin(Xa * kx + Ya * ky * .6 + ph) * np.cos(Ya * ky - Xa * kx * .3 + ph * 1.7)
-        return v
-    e = .03
-    hx = (hf(Xs + e, Ys) - hf(Xs - e, Ys)) / (2 * e); hy = (hf(Xs, Ys + e) - hf(Xs, Ys - e)) / (2 * e)
+    xv, yv = Xs[ok & (Ys < SEA_Y)], Ys[ok & (Ys < SEA_Y)]
+    xr = (float(np.percentile(xv, 1)) - 2, float(np.percentile(xv, 99)) + 2) if xv.size else x_range
+    xr = (max(xr[0], -40.), min(xr[1], 40.))
+    yr = (float(yv.min()) - 1 if yv.size else -1, SEA_Y)
+    DR = drifts(seed, xr, yr, scale=drift)
+    # evaluated at half size (the drifts are smooth), the crests' edges sharpened again by the tone thresholds
+    h2, w2 = h // 2, w // 2
+    sm = lambda a: cv2.resize(a, (w2, h2), interpolation=cv2.INTER_AREA)
+    hf, hx, hy = [cv2.resize(a.astype(f32), (w, h), interpolation=cv2.INTER_LINEAR) for a in DR(sm(Xs), sm(Ys))]
     n = np.stack([-hx, -hy, np.ones_like(hx)], -1); n /= np.linalg.norm(n, axis=-1, keepdims=True)
     Ld = np.array([-.55, .35, .75]) if shade is None else np.asarray(shade, float)
     Ld = Ld / np.linalg.norm(Ld)
     lam = np.clip(n @ Ld.astype(f32), 0, 1)
-    v = .10 + .26 * lam ** .9 + .05 * fbm(h, w, (90, 30), (1, .5), seed + 1)
-    # farther snow takes more of the sky (rose), nearer is bluer; thinning toward the strand
-    far = smooth(2.0, SEA_Y, Ys)
-    col = np.empty((h, w, 3), f32)
+    lam0 = float(np.array([0, 0, 1.]) @ Ld)
+    # three soft tones (a painter's simplification of the light, not a gradient)
+    d = lam - lam0
+    v = .30 + .16 * smooth(-.04, -.025, d) + .10 * smooth(.008, .02, d) + .015 * fbm(h, w, (300, 90), (1, .5), seed + 1)
+    far = smooth(1.5, SEA_Y, Ys)
+    v = v * (1 - .10 * far)
     pal = [rgb(c) for c in snow.PAL]
     vv = np.clip(v, 0, 1)
     idx = vv * (len(pal) - 1)
     i0 = np.clip(idx.astype(int), 0, len(pal) - 2); fr = (idx - i0)[..., None]
     P = np.stack(pal)
     col = P[i0] * (1 - fr) + P[i0 + 1] * fr
-    col = col + (far * .14)[..., None] * (rgb('#9a86aa') - col)
+    # the sides toward the afterglow take its rose; the lee goes blue
+    col = col + (smooth(.008, .025, d) * .22)[..., None] * (rgb('#c8a8c4') - col)
+    col = col + (smooth(-.03, -.05, d) * .25)[..., None] * (rgb('#4a4c86') - col)
+    col = col + (far * .12)[..., None] * (rgb('#9a86aa') - col)
     # the strand: the snow gives out to wet dark shingle a metre before the water
     strand = smooth(SEA_Y - 1.1, SEA_Y - .3, Ys)
     col = col + strand[..., None] * (rgb('#2a2a4a') - col)
     col = col + (smooth(SEA_Y - .35, SEA_Y + .2, Ys) * .5)[..., None] * (rgb('#4a4a72') - col)    # wet sheen at the edge
     col = np.where(ok[..., None], col, 0).astype(f32)
-    # paint it: strokes lying along the drifts (horizontal in the distance)
-    ang = (fbm(h, w, (120, 40), (1, .5), seed + 3) * .12).astype(f32)
-    g = repaint(col, (10, 5, 2.5), seed=seed + 4, angle=ang, mask=ok.astype(f32), thr=(0, .008, .012), density=1.0, aspect=4.5,
-                jit=(.003, .010, .012), op=.6, dry=.25, curve=.3, bristle=.04)
-    g = mottle(g, .012, seed + 6, .003, scales=(60, 20, 7))
+    # paint it: strokes lying along the drifts' contours (horizontal in the distance)
+    Lv = cv2.GaussianBlur(hf.astype(f32), (0, 0), 3)
+    gx = cv2.Sobel(Lv, cv2.CV_32F, 1, 0); gy = cv2.Sobel(Lv, cv2.CV_32F, 0, 1)
+    ang = np.arctan2(gy, gx) + np.pi / 2
+    flat = smooth(0, 1e-4, gx * gx + gy * gy)
+    ang = (ang * flat + fbm(h, w, (120, 40), (1, .5), seed + 3) * .12).astype(f32)
+    ang = ang * (1 - far) + far * fbm(h, w, (120, 40), (1, .5), seed + 3) * .05
+    g = repaint(col, (12, 6, 2.5), seed=seed + 4, angle=ang.astype(f32), mask=ok.astype(f32), thr=(0, .008, .012), density=1.0, aspect=3.5,
+                jit=(.003, .010, .012), op=.6, dry=.25, curve=.4, bristle=.04)
+    g = mottle(g, .010, seed + 6, .003, scales=(60, 20, 7))
+    # grains of light on the lit snow, fewer and finer with distance
+    # the drifts' crests: a lit lip drawn along each, broken where a pencil would lift
+    cv = Canvas(img=g, h=h, w=w)
+    for k_, C in enumerate(DR.crests):
+        q, z = cam.project(C)
+        if (z < .4).any() or z.mean() > 7. or C[:, 1].max() > SEA_Y - 1.0: continue
+        wd = np.clip(cam.f / z * .006, .5, 3.0)
+        for j0 in range(2, len(q) - 4, 4):
+            seg = q[j0:j0 + 5]
+            cv.strokes(seg[None].astype(f32), np.array([float(wd[j0])]), rgb('#c8bedc'), op=np.array([r.uniform(.15, .4)]), dry=.4, seed=seed + k_ * 7 + j0, shape='round', bristle=.05)
+    g = cv.img
+    lit = ((d > .008) & ok & (Ys < SEA_Y - 1.2)).astype(f32) * (1 - .7 * far)
+    nn = int(lit.sum() / 900)
+    if nn > 4:
+        gx_, gy_ = scatter_mask(lit, nn, r)
+        sz = np.interp(gy_, [cam.cy, h], [.35, 1.3]).astype(f32)
+        cv = Canvas(img=g, h=h, w=w)
+        cv.strokes(arcs(gx_, gy_, r.uniform(0, 3, nn), sz * r.uniform(.8, 2.2, nn)), sz * r.uniform(.5, .9, nn), rgb('#eeeaf8'), op=r.uniform(.25, .7, nn), seed=seed + 9, shape='round')
+        g = cv.img
     return np.where(ok[..., None], g, 0).astype(f32), ok.astype(f32), Ys
 
 
@@ -234,49 +317,78 @@ def pebbles(cam, seed=7, n=900, y_range=(5.5, SEA_Y + .1), x_range=(-9, 9), ligh
 
 def lamp_on_background(img, Lm, amt=1.0, col=WARM, air=.10):
     """a lamp's warm light on what is already painted (its albedo): what it reaches turns toward albedo x warm light
-    (lavender snow goes cream-amber, dark rock goes umber), and the air glows a little"""
+    (lavender snow goes cream-amber, dark rock goes umber, never blown out), and the air glows a little"""
     c = rgb(col)
     k = np.clip(Lm * amt, 0, 1)[..., None]
-    lit = img * c * 2.1
+    lit = 1 - np.exp(-img * c * 2.8)
+    lit = np.maximum(lit, img * .9)
     return img + k * (lit - img) + k * Lm[..., None] * air * c
 
 
-def bank(cam, rocks, img, ground, seed=5, hgt=(.03, .08)):
-    """the snow banked up against the foot of each rock, so the rocks stand in the snow and not on it: a lumpy band
-    of the ground's own snow over the bottom of the rock, its top edge catching a little light.  Rocks are taken far
-    to near and each nearer rock hides the banks behind it."""
+def _noise1(n, L, r, lo=0.0, hi=1.0):
+    """a smooth 1-D noise of n samples, features about L samples long"""
+    k = int(n / max(L, 1)) + 3
+    v = r.uniform(lo, hi, k)
+    x = np.arange(n) / max(L, 1)
+    i = np.clip(x.astype(int), 0, k - 2); t = x - i
+    t = t * t * (3 - 2 * t)
+    return v[i] * (1 - t) + v[i + 1] * t
+
+
+def bank(cam, rocks, img, ground, rock_a=None, seed=5, hgt=(.03, .10), bounce='#56589a'):
+    """the snow banked up against the foot of each rock, so the rocks stand in the snow and not on it: along the
+    rock's bottom edge (as seen) the ground's own snow climbs the stone to an uneven line, a crease of shadow on the
+    stone just above it, its lip catching a little light.  The stone just above the snow takes the snow's blue bounce
+    light.  Rocks are taken far to near and each nearer rock hides the banks behind it."""
     r = np.random.default_rng(seed)
     E = cam.eye
-    up = np.array([0, 0, 1.])
-    m = np.zeros((cam.h, cam.w), f32)
-    hi = np.zeros((cam.h, cam.w), f32)
+    h, w = cam.h, cam.w
+    m = np.zeros((h, w), f32); crease = np.zeros((h, w), f32); hi = np.zeros((h, w), f32); bo = np.zeros((h, w), f32)
+    yy = np.arange(h, dtype=f32)[:, None]
     for q in sorted(rocks, key=lambda q: -np.linalg.norm(q['c'][:2] - E[:2])):
         if cam.cam(q['c'])[2] < .5: continue
         hull = cv2.convexHull(cam.project(np.vstack(q['rings']))[0].astype(np.float32))[:, 0]
         hm = np.zeros_like(m)
         cv2.fillConvexPoly(hm, np.round(hull * 8).astype(np.int32), 1.0, cv2.LINE_AA, 3)
-        m *= 1 - hm; hi *= 1 - hm
+        for a_ in (m, crease, hi, bo): a_ *= 1 - hm
         if q['z0'] < -.1: continue
-        b = q['rings'][0].copy(); b[:, 2] = 0
-        n = len(b)
-        hh = r.uniform(*hgt, n) * min(1., (q['z1'] - q['z0']) / .4 + .3)
-        hh = .5 * hh + .25 * (np.roll(hh, 1) + np.roll(hh, -1))
-        ctr = np.r_[q['c'][:2], 0]
-        for i in range(n):
-            j = (i + 1) % n
-            mid = (b[i] + b[j]) / 2
-            o = mid - ctr; o /= np.linalg.norm(o) + 1e-9
-            if (E - mid)[:2] @ o[:2] <= 0: continue                    # only the foot that faces us
-            w_ = np.linspace(-.05, 1.05, 9)
-            lo = np.array([b[i] + (b[j] - b[i]) * x + o * .07 for x in w_])
-            top = np.array([b[i] + (b[j] - b[i]) * x + up * ((hh[i] + (hh[j] - hh[i]) * x) * (1 + .35 * math.sin(9 * x + 3 * i))) for x in w_])
-            Pl = cam.project(lo)[0]; Pt = spl(cam.project(top)[0], n=3)
-            P = np.vstack([Pl, Pt[::-1]])
-            cv2.fillPoly(m, [np.round(P * 8).astype(np.int32)], 1.0, cv2.LINE_AA, 3)
-            cv2.polylines(hi, [np.round(Pt * 8).astype(np.int32)], False, 1.0, max(1, int(cam.scale(q['c']) * .006)), cv2.LINE_AA, 3)
-    m = cv2.GaussianBlur(m, (0, 0), 1.5)
-    hi = cv2.GaussianBlur(hi * m, (0, 0), 1.2) * .18
-    out = img + m[..., None] * (ground - img)
+        cols = np.nonzero(hm.max(0) > .5)[0]
+        if len(cols) < 3: continue
+        xa, xb = int(cols[0]), int(cols[-1])
+        sub = hm[:, xa:xb + 1] > .5
+        ybot = (h - 1 - np.argmax(sub[::-1], 0)).astype(f32)
+        ytop = np.argmax(sub, 0).astype(f32)
+        px = float(cam.scale(np.r_[q['c'][:2], 0.]))
+        nw = xb - xa + 1
+        n1 = _noise1(nw, max(8., px * .30), r); n2 = _noise1(nw, max(4., px * .09), r); n3 = _noise1(nw, max(2., px * .025), r)
+        hm_ = hgt[0] + (hgt[1] - hgt[0]) * np.clip(.15 + .75 * n1 + .30 * (n2 - .5) + .10 * (n3 - .5), 0, 1.2)
+        tt = np.linspace(0, 1, nw)
+        taper = np.clip(np.sin(np.pi * tt) * 2.2, .35, 1.0)
+        zh = q['z1'] - q['z0']
+        if zh < .16:       # a low stone: buried to its cap, only the snow on it shows above the drift
+            hpx = (ybot - ytop) * (.86 + .1 * hm_ / hgt[1])
+        else:
+            hpx = np.minimum(hm_ * px * taper * min(1., zh / .3 + .35), (ybot - ytop) * .55)
+        top = ybot - hpx
+        x = np.arange(xa, xb + 1, dtype=f32)
+        P = np.vstack([np.c_[x, top], np.c_[x[::-1], ybot[::-1] + 3]])
+        cv2.fillPoly(m, [np.round(P * 8).astype(np.int32)], 1.0, cv2.LINE_AA, 3)
+        lw = max(1, int(px * .006))
+        cv2.polylines(hi, [np.round(np.c_[x, top + lw * .5] * 8).astype(np.int32)], False, 1.0, lw, cv2.LINE_AA, 3)
+        ck = np.clip(_noise1(nw, max(6., px * .12), r) * 1.6 - .3, 0, 1)
+        for j0 in range(0, nw - 1, 3):
+            j1 = min(nw - 1, j0 + 3)
+            cv2.line(crease, (int(round(x[j0] * 8)), int(round((top[j0] - lw) * 8))), (int(round(x[j1] * 8)), int(round((top[j1] - lw) * 8))), float(ck[j0]), lw * 2 + 1, cv2.LINE_AA, 3)
+        # bounce: strongest on the stone right above the snow, fading up the face
+        band = np.exp(-np.maximum(0, top[None] - yy) / float(np.clip(px * .16, 4., 45.))) * (yy < top[None])
+        bo[:, xa:xb + 1] = np.maximum(bo[:, xa:xb + 1], band * hm[:, xa:xb + 1])
+    m = cv2.GaussianBlur(m, (0, 0), 1.0)
+    crease = cv2.GaussianBlur(crease, (0, 0), 1.5) * (1 - m)
+    hi = cv2.GaussianBlur(hi * m, (0, 0), .8) * .22
+    ra = np.ones((h, w), f32) if rock_a is None else rock_a
+    out = img + (bo * ra * .24)[..., None] * (rgb(bounce) - img)
+    out = out * (1 - (crease * ra * .25)[..., None])
+    out = out + m[..., None] * (ground - out)
     return out + hi[..., None] * (rgb('#b4b4dc') - out)
 
 
@@ -365,6 +477,12 @@ class ShoreShot:
     NEAR_OP = .8           # the out-of-focus flakes right by the lens
     THICK = 1.0            # the snow on the rocks, times world.SNOW_DEPTH (seen close it is what it is)
     SNOW_GAIN = .7         # how much of the dusk light the lying snow gets (the shore is in the island's shade)
+    DRIFT = 1.0            # the size of the drifts (1 = metres-long wind-cut ridges)
+    PEBBLES_NEAR = None    # (y0, y1, n, x0, x1): stones poking through the snow near the lens
+    LAMP_AIR = .06         # the lantern's glow in the snowy air
+    LAMP_AMT = .9          # how strongly the lantern warms what it reaches
+    ROCK_LIGHT = (-.6, -.5, .6)   # the rocks' facets are modelled by the sky over the island behind us, to the west
+    BEAMS = True           # the lamp is lit (world.lamp_on): its beams sweep over the sea
     finish = dict(hal_amt=.14, vig=.12)
     M = {}
 
@@ -391,15 +509,18 @@ class ShoreShot:
         def plate():
             sky = sky_plate(H, W, self.CY, seed=sd_ + 20, sun_x=self.SUN_X) * np.array([.89, .955, 1.0], f32)
             sea, info = __import__('seascape').sea_plate(cam, SEA, sun_dir(k), seed=sd_ + 16, sky=sky, density=.8)
-            g, gm, _ = beach(cam, k, seed=sd_ + 4, shade=light)
+            g, gm, _ = beach(cam, k, seed=sd_ + 4, shade=light, drift=self.DRIFT)
             img = sea * (1 - gm[..., None]) + g * gm[..., None]
             pb = pebbles(cam, seed=sd_ + 7, light=light)
             img = comp.over(img, pb)
+            if self.PEBBLES_NEAR:
+                y0_, y1_, n_, x0_, x1_ = self.PEBBLES_NEAR
+                img = comp.over(img, pebbles(cam, seed=sd_ + 8, n=n_, y_range=(y0_, y1_), x_range=(x0_, x1_), light=light))
             img = self.extra_plate(cam, img)
-            R = paint_set(cam, self.rocks(), k, seed=sd_ + 3, light=light, slab=self.SLAB, sizes=self.ROCK_SIZES, tex=self.TEX, cap_sizes=self.CAP_SIZES, drape=self.DRAPE, gain=self.SNOW_GAIN, dabs=self.DABS, thick=self.THICK, skirt=self.SKIRT, vmax=self.SNOW_VMAX)
+            R = paint_set(cam, self.rocks(), k, seed=sd_ + 3, light=light, rock_light=np.array(self.ROCK_LIGHT), slab=self.SLAB, sizes=self.ROCK_SIZES, tex=self.TEX, cap_sizes=self.CAP_SIZES, drape=self.DRAPE, gain=self.SNOW_GAIN, dabs=self.DABS, thick=self.THICK, skirt=self.SKIRT, vmax=self.SNOW_VMAX)
             R = self.after_rocks(cam, R)
             img = comp.over(img, R)
-            img = bank(cam, self.rocks(), img, g, seed=sd_ + 5)
+            img = bank(cam, self.rocks(), img, g, rock_a=R[..., 3], seed=sd_ + 5)
             seam = info['ok'].astype(f32) * (1 - gm) * (1 - R[..., 3])
             return np.dstack([img, R[..., 3], seam])
         P = cached(f'rs_{k}_plate_{V}.npy', plate)
@@ -413,6 +534,20 @@ class ShoreShot:
 
     def footfalls(self):
         return []
+
+    def beams(self, f):
+        """the lighthouse's two beams turning far over our heads, out over the sea in the snowy air (the tower is
+        behind us): (H, W) intensity, hidden by the rocks; None while the lamp is out"""
+        lamp = world.lamp_on(self.key, f)
+        if lamp <= 0 or not self.BEAMS:
+            return None
+        az = world.beam_az(self.key, f)
+        B = np.zeros((H, W), f32)
+        for k in range(2):
+            I, _ = lh.beam_field(self.cam, az + k * math.pi, TOWER_AT, spread=.06, r0=.5, fade=260., cap=2.0, dip=.11, step=8)
+            B += I
+        y = np.arange(H, dtype=f32)[:, None]
+        return B * (1 - self.rockA) * (.55 + .45 * smooth(self.CY + 40, self.CY - 60, y)) * lamp
 
     # what lights the scene: the lantern's flame (screen px) and how strong
     def lantern(self, f, acts):
@@ -453,6 +588,10 @@ class ShoreShot:
         img = self.plate.copy()
         img = self.fx.draw(img, f, glitter=0, mask=self.seamask)
         img = self.surf.draw(img, f, mask=self.seamask)
+        B = self.beams(f)
+        if B is not None:
+            img = comp.screen(img, (B * .30)[..., None] * rgb(BEAM))
+        glow = None
         img = snow.footprints(img, self.prints, f, float(self.M.get('scale', 300)))
         acts = self.actors_raw(f)
         pos, amt = self.lantern(f, acts)
@@ -461,12 +600,16 @@ class ShoreShot:
             fx_, fy_ = pos
             R = self.LAMP_R * float(self.M.get('scale', 300))
             Lm = snow.lamp_light(H, W, fx_, fy_, R, f=f) * amt
-            img = lamp_on_background(img, Lm, amt=.75)
+            img = lamp_on_background(img, Lm, amt=self.LAMP_AMT, air=self.LAMP_AIR)
         img = self.contact_shadows(img, acts)
         img = self.draw_props(img, f)
         for who in self.order(f):
             img = (otteract if who == 'otter' else gullact).draw(img, self.key, f, self.M)
-        glow = None if Lm is None else (Lm * .7)[..., None] * rgb(WARM)[None, None]
+        if Lm is not None:
+            glow = (Lm * .7)[..., None] * rgb(WARM)[None, None]
+        if B is not None:
+            g2 = (B * .55)[..., None] * rgb(BEAM)[None, None]
+            glow = g2 if glow is None else glow + g2
         img = self.fall.draw(img, f, glow=glow, near_op=self.NEAR_OP)
         return np.clip(img, 0, 1.2).astype(f32)
 
@@ -474,7 +617,7 @@ class ShoreShot:
         return self.actors_raw(f)
 
 
-def crevice_dark(cam, R, at=None, w=.17, h=.34, seed=3):
+def crevice_dark(cam, R, at=None, w=CREVICE_W, h=CREVICE_H, seed=3):
     """the hole between the big rock's two slabs: a dark wedge narrowing upward, deepest inside, painted into the rock
     layer R (premult RGBA) so the gull can sit in its mouth"""
     at = CREVICE if at is None else np.asarray(at, float)
@@ -485,8 +628,9 @@ def crevice_dark(cam, R, at=None, w=.17, h=.34, seed=3):
         pts = [at + (-w / 2 * sc, back, 0), at + (-w * .32 * sc, back, h * .45 * sc), at + (-w * .08, back, h * sc),
                at + (w * .1, back, h * .9 * sc), at + (w * .3 * sc, back, h * .4 * sc), at + (w / 2 * sc, back, 0)]
         return spl(cam.project(np.array(pts))[0], closed=True, corners=(0, 5), n=4)
-    c.fill(wedge(1.15, .02), '#2a2848', .9)
-    c.fill(wedge(.95, .06), '#1a1834', 1.)
-    c.fill(wedge(.6, .12), '#100f26', 1.)
+    c.fill(wedge(1.0, .02), '#1c1a3a', .9)
+    c.fill(wedge(.78, .06), '#15132c', 1.)
+    c.fill(wedge(.5, .12), '#0f0e24', 1.)
     L = c.rgba()
+    L = L * np.clip(R[..., 3:4], 0, 1)          # only on the stone: the snow on the crevice floor stays snow
     return L + R * (1 - L[..., 3:4])

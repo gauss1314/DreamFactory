@@ -217,16 +217,16 @@ def door_open(seed, vel=1.0):
     n = ns(1.8)
     out = np.zeros(n)
     la = FX.latch(seed, 1.0)
-    out[:len(la)] += la * .9
+    out[:len(la)] += la * .45
     sh = SX.jolt(seed + 1, .7)
     out[:len(sh)] += sh * .45
     cr = SX.stickslip(1.0, [(0, 30), (.3, 55), (.7, 22), (1.0, 12)], *SX.wood_modes(seed + 2, 110, 22, 2200, .07), seed + 3,
                       gain=[(0, .2), (.15, .9), (.5, .6), (.9, .2), (1.0, 0)])
     o = ns(.1)
-    out[o:o + len(cr)] += cr[:n - o] * .06
+    out[o:o + len(cr)] += cr[:n - o] * .45
     th = FX.thump(seed + 4, 95, .5)
     o = ns(1.12)
-    out[o:o + len(th)] += th[:n - o] * .35
+    out[o:o + len(th)] += th[:n - o] * .75
     return out * vel * fade(n, .0002, .15)
 
 
@@ -236,7 +236,15 @@ def scarf_snap(seed, size=.6, vel=1.0):
     y = lp(y, 6500, 2)
     n = len(y) + ns(.5)
     out = np.zeros(n)
-    out[:len(y)] += y * 1.4
+    out[:len(y)] += y * 1.0
+    # wool is not paper: the crack has body, a short bright burst of cloth going taut (energy rather than a needle peak),
+    # and a dull whump as the weight comes onto it
+    o = ns(lead)
+    m = ns(.09)
+    tt = np.arange(m) / SR
+    burst = bp(white(m, seed + 11), 1400, 7000, 1) * (1 - np.exp(-tt / .0006)) * np.exp(-tt / .014)
+    whump = bp(white(m, seed + 12), 140, 900, 1) * (1 - np.exp(-tt / .002)) * np.exp(-tt / .03)
+    out[o:o + m] += burst * .55 * vel + whump * .9 * size
     w = SX.whoosh(.55, [(0, 1800), (.1, 900), (.55, 500)], .7, [(0, 0), (lead + .01, 1), (.55, 0)], 0, seed + 3).mean(0)
     out[:len(w)] += w * .25
     return out * vel, lead
@@ -249,8 +257,10 @@ def flutter(dur, seed, amt, rate=(7, 12)):
     r = rng(seed)
     a = curve(amt, n, kind='cos')
     fr = rate[0] + (rate[1] - rate[0]) * (.5 + .5 * slow(n, 1.5, seed + 1))
-    ph = np.cumsum(fr) / SR
+    # cloth is not a clock: the phase stumbles and every flap has its own strength
+    ph = np.cumsum(fr) / SR + .22 * slow(n, 4.5, seed + 5)
     puls = np.clip(np.sin(2 * np.pi * ph) + .3 * slow(n, 20, seed + 2), 0, None) ** 2.2
+    puls *= .35 + .65 * np.clip(.5 + .5 * slow(n, rate[1] * .8, seed + 6), 0, 1) ** 1.5
     z = white(n, seed + 3)
     y = svf(z, 900 + 1800 * puls * a, .8) * puls * a * .5
     y += SX.crackle(dur, [(0, 0), (.1, 900), (dur, 900)], seed + 4, 'leather', width=.2).mean(0)[:n] * a * puls * 1.5

@@ -26,7 +26,7 @@ def _marks():
     rk = [q for q in shore.shore_rocks() if q['name'] == 'lamp'][0]
     size = float(np.mean(np.linalg.norm(rk['rings'][-1][:, :2] - rk['c'][:2], axis=1)))
     th = min(world.SNOW_DEPTH[KEY] * shore.ShoreShot.THICK, .25 * max(.06, rk['z1'] - rk['z0']) + .025) * (1 + .3 * min(1, size / 2.5))
-    spot = cam.project(np.array([lx, ly + .02, rk['z1'] + th * .85]))[0]       # on the snow on the stone (snow.caps' thickness)
+    spot = cam.project(np.array([lx, ly - .03, rk['z1'] + th * .85]))[0]       # on the snow on the stone (snow.caps' thickness)
     return dict(ground=950, x0=1240, x1=1240, scale=380, gull_scale=210,
                 nest=(round(float(nest[0]), 1), round(float(nest[1]), 1)),
                 lantern_spot=(round(float(spot[0]), 1), round(float(spot[1]), 1)),
@@ -38,12 +38,12 @@ def _marks():
 class Shot(shore.ShoreShot):
     n = 192
     key = KEY
-    VER = 'v6'
+    VER = "v11"
     SEED = 40
     EYE, FOCAL, CX, CY = EYE, FOCAL, CX, CY
     CAST = ('gull', 'otter')
     SLAB = 0.
-    DABS = .35
+    DABS = .08
     TEX = .022
     CAP_SIZES = (8., 4.)
     ROCK_SIZES = (12, 6, 2.6)
