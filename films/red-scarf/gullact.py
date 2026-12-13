@@ -442,11 +442,11 @@ def act_s12(f, M):
         x -= (x0 - x1) / len(hops) * u
         if a <= t < b: hop = math.sin(math.pi * (t - a) / (b - a)) * 5.0
     y = rail_y(M, x)
-    yaw = keys(t, [(0, math.pi - .25), (1.7, math.pi - .25), (2.1, .35), (7.0, .35)])
+    yaw = keys(t, [(0, math.pi - .25), (1.7, math.pi - .25), (2.1, .35), (2.6, .35), (3.0, 1.0), (7.0, 1.0)])   # turns into the wind, then square to it
     st = G.pose(head=(16.0, 63.0, 0.0), hpitch=.08)
     face = G.pose(st, hpitch=.2, squint=.35, head=(19.0, 60.0, 0.0), pitch=.32)
-    opn = G.pose(face, w_spread=1.0, w_roll=.25, w_sweep=.1, w_bend=.15, tailfan=.8, puff=.0)
-    half = G.pose(face, w_spread=.5, w_roll=.15, w_sweep=-.05, tailfan=.4, hpitch=-.05, head=(15.0, 58.0, 0.0), squint=0.0)
+    opn = G.pose(face, w_spread=1.0, w_roll=.3, w_sweep=.1, w_bend=.2, w_twist=-.3, wL_twist=.75, wR_twist=.75, tailfan=.8, puff=.0)
+    half = G.pose(face, w_spread=.55, w_roll=.15, w_sweep=-.05, w_twist=.6, w_bend=.3, tailfan=.4, hpitch=-.05, head=(15.0, 58.0, 0.0), squint=0.0)
     P = keys(t, [(0, st), (1.8, st), (2.2, face), (2.5, face), (3.1, opn), (3.4, opn), (3.8, half), (4.0, half), (4.4, opn), (gst, opn)])
     P = dict(P)
     gx, gy = x, y
