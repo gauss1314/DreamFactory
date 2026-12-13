@@ -221,9 +221,10 @@ class SeaFX:
         xy, z = xy[ok], z[ok]
         s = cam.f / z
         n = len(xy)
-        self.gl = dict(xy=(xy + np.array([ox, oy])).astype(f32), L=np.clip(s * r.uniform(.5, 1.8, n), 1.5, 40).astype(f32),
-                       w=np.clip(s * r.uniform(.05, .12, n), .45, 3.0).astype(f32), ph=r.uniform(0, 1, n).astype(f32),
-                       rate=r.uniform(.3, .9, n).astype(f32), b=r.uniform(.5, 1., n).astype(f32))
+        self.gl = dict(xy=(xy + np.array([ox, oy])).astype(f32), L=np.clip(s * r.uniform(.3, 2.4, n) ** 1.3, 1.5, 44).astype(f32),
+                       w=np.clip(s * r.uniform(.03, .11, n), .4, 2.6).astype(f32), ph=r.uniform(0, 1, n).astype(f32),
+                       rate=r.uniform(.3, .9, n).astype(f32), b=r.uniform(.4, 1., n).astype(f32),
+                       ang=r.normal(0, .05, n).astype(f32), bend=r.normal(0, .12, n).astype(f32))
         self.ox, self.oy = ox, oy
 
     def _caps(self, img, f, mask=None):
@@ -249,7 +250,7 @@ class SeaFX:
         pxm = cam.f / np.hypot(z, hgt)
         dep = np.arctan2(hgt, z)
         L = np.clip(sz * pxm * (.6 + .4 * k), .8, 60)
-        th = np.clip(sz * .35 * pxm * np.sin(dep) + .25 * L * np.sin(dep), .5, 10)
+        th = np.minimum(np.clip(sz * .35 * pxm * np.sin(dep) + .25 * L * np.sin(dep), .5, 10), np.maximum(L * np.clip(.8 * np.sin(dep), .05, .14), .5))   # wd is a half-width
         xy = xy + np.array([self.ox, self.oy])
         if mask is not None:
             iy = np.clip(xy[:, 1].astype(int), 0, mask.shape[0] - 1); ix = np.clip(xy[:, 0].astype(int), 0, mask.shape[1] - 1)
@@ -260,7 +261,7 @@ class SeaFX:
         cv = Canvas(y1 - y0, x1 - x0, layer=True, color=self.P['foam'])
         # each cap: a main dab plus a smaller trailing flick downwind (the spray the wind tears off).  A cap close to
         # the eye is never one clean oval: it breaks into a few touches of uneven size along the crest
-        big = L > 20
+        big = L > 14
         mx, my, ma, mL, mt, mk, mb = [xy[~big, 0]], [xy[~big, 1]], [an[~big] * .2], [L[~big]], [th[~big]], [k[~big]], [(sdd[~big] % 7 - 3) * .08]
         if big.any():
             for j in range(4):
@@ -271,8 +272,9 @@ class SeaFX:
                 ma.append((an[big] * .2 + (u - .5) * .3)[keep]); mL.append((L[big] * (.25 + .3 * v))[keep])
                 mt.append((th[big] * (.45 + .4 * u))[keep]); mk.append((k[big] * (.6 + .4 * v))[keep]); mb.append(((u - .5) * .4)[keep])
         mx, my, ma, mL, mt, mk, mb = [np.concatenate(q) for q in (mx, my, ma, mL, mt, mk, mb)]
+        mt = np.minimum(mt, np.maximum(mL * .12, .5))
         Pm = arcs(mx - x0, my - y0, ma, mL, mb, K=4)
-        cv.strokes(Pm, mt, rgb(self.P['foam']), op=np.clip(mk * .85, 0, 1), dry=.4, seed=d + 3, shape='round', bristle=.06)
+        cv.strokes(Pm, mt, rgb(self.P['foam']), op=np.clip(mk * (.55 + .3 * ((np.arange(len(mk)) * 37) % 10) / 10.), 0, 1), dry=.55, seed=d + 3, shape='leaf', bristle=.07)
         sel = (sdd % 3 == 0) & (k > .3)
         if sel.any():
             dxs = np.sign(self.drift @ self.rh) * -1
@@ -292,13 +294,13 @@ class SeaFX:
             b = b * mask[iy, ix]
         on = b > .05
         if not on.any(): return img
-        xy, L, w = g['xy'][on], g['L'][on], g['w'][on]
+        xy, L, w, an, bd = g['xy'][on], g['L'][on], g['w'][on], g['ang'][on], g['bend'][on]
         x0, y0 = int(max(0, xy[:, 0].min() - 50)), int(max(0, xy[:, 1].min() - 6))
         x1, y1 = int(min(img.shape[1], xy[:, 0].max() + 50)), int(min(img.shape[0], xy[:, 1].max() + 6))
         if x1 <= x0 or y1 <= y0: return img
         cv = Canvas(y1 - y0, x1 - x0, layer=True, color=self.P['glint'])
-        Pg = arcs(xy[:, 0] - x0, xy[:, 1] - y0, np.zeros(len(L)), L, 0., K=3)
-        cv.strokes(Pg, w, rgb(self.P['glint']), op=np.clip(b[on], 0, 1), seed=d, shape='round', bristle=.02)
+        Pg = arcs(xy[:, 0] - x0, xy[:, 1] - y0, an, L, bd, K=4)
+        cv.strokes(Pg, w, rgb(self.P['glint']), op=np.clip(b[on], 0, 1), dry=.3, seed=d, shape='leaf', bristle=.04)
         img[y0:y1, x0:x1] = comp.over(img[y0:y1, x0:x1], cv.layer())
         return img
 
@@ -471,8 +473,9 @@ class IslandView:
     """
 
     def __init__(self, key, name, tod, eye, look, focal, hz, sun_off, sun_alt=None, ver='v1', banks=(), sky_seed=5,
-                 caps=1.0, tower_pal=None):
+                 caps=1.0, tower_pal=None, glints=9000, glitter=1.0):
         import world
+        self.glints, self.glitter = glints, glitter
         self.key, self.name, self.tod, self.ver = key, name, tod, ver
         self.look, self.hz, self.banks, self.sky_seed, self.caps = look, hz, banks, sky_seed, caps
         y = math.radians(look)
@@ -522,7 +525,7 @@ class IslandView:
         self.mid, self.towa, self.foam = Mx[..., :4].copy(), Mx[..., 4].copy(), Mx[..., 5].copy()
         del Mx
         import world
-        self.fx = SeaFX(cam, self.tod, self.sd, world.WIND[self.key], seed=self.sky_seed + 11, cap_k=self.caps)
+        self.fx = SeaFX(cam, self.tod, self.sd, world.WIND[self.key], seed=self.sky_seed + 11, cap_k=self.caps, glints=self.glints)
         self.top = tuple(float(v) for v in cam.project(lh.top_world(self.at)[None])[0][0])
         self.lamp = tuple(float(v) for v in cam.project(lh.lamp_world(self.at)[None])[0][0])
         self.foot = tuple(float(v) for v in cam.project(np.asarray(self.at, float)[None])[0][0])
@@ -546,7 +549,7 @@ class IslandView:
         ph = 2 * np.pi * (D / 52. + t / 9.5) + 1.3 * np.sin(D / 23. + 1.1)
         sw = np.sin(ph) * np.clip(60. / (D + 1e-3), .2, 1)
         base[y0:] *= (1 + .04 * sw * self.ok[y0:])[..., None]
-        base = self.fx.draw(base, f, mask=self.ok)
+        base = self.fx.draw(base, f, glitter=self.glitter, mask=self.ok)
         img = self.warp(base, zf or z, c)
         img = comp.over(img, self.warp(self.mid, z, c))
         fo = self.warp(self.foam, z, c)
