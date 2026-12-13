@@ -4,7 +4,8 @@ build(ctx) -> dict(music=(2, N) float array at 48 kHz, sfx=(2, N), cues=[{name, 
 ctx: film, duration, shots [{id, start, end, scene}], events {'s2.pour': 12.0, ...}, eventList.
 
 Music is in sound_score.py, effects in sound_sfx.py (generators in sound_fx.py), plumbing in sound_mix.py.
-The parts run in worker processes; here they are summed per (stem, epoch, room), put through their rooms and mixed.
+The parts run in worker processes; the shared sound_bus (world/) sums them per (stem, epoch, room), puts them through their
+rooms and mixes.
 """
 import os
 import sys
@@ -20,6 +21,7 @@ for _k in ('OMP_NUM_THREADS', 'OPENBLAS_NUM_THREADS', 'NUMBA_NUM_THREADS'):
 import core  # noqa: E402
 from core import *  # noqa: E402,F401
 import rooms  # noqa: E402
+import sound_bus  # noqa: E402
 
 SR = 48000
 
@@ -78,78 +80,17 @@ def parts_list():
 
 
 def render_parts(E, workers=4, log=print):
-    import multiprocessing as mp
-    from concurrent.futures import ProcessPoolExecutor
-    jobs = parts_list()
-    acc, tim = {}, {}
-    if workers > 1:
-        ctx = mp.get_context('fork')
-        with ProcessPoolExecutor(workers, mp_context=ctx) as ex:
-            res = list(ex.map(_job, jobs, [E] * len(jobs)))
-    else:
-        res = [_job(j, E) for j in jobs]
-    for name, d, t in res:
-        tim[name] = t
-        for k, v in d.items():
-            acc.setdefault(k, []).append(v)
-    log('parts: ' + ', '.join(f'{k.split(".")[1]} {v:.1f}s' for k, v in sorted(tim.items(), key=lambda a: -a[1])))
-    return acc
-
-
-def rides(shots):
-    m, x = [], []
-    for k, sh in enumerate(shots):
-        a, b, i = sh['start'], sh['end'], sh['id']
-        m += [(a + (RAMP / 2 if k else 0), SHOT_M.get(i, 0)), (b - (RAMP / 2 if k < len(shots) - 1 else 0), SHOT_M.get(i, 0))]
-        x += [(a, SHOT_S.get(i, 0)), (b - 1e-4, SHOT_S.get(i, 0))]
-    return m, x
+    return sound_bus.render(parts_list(), _job, E, workers, log)
 
 
 def mixdown(acc, N, shots):
-    from sound_mix import ep_window
-    irs = rooms.all_rooms()
-    bus = {'music': np.zeros((2, N)), 'sfx': np.zeros((2, N))}
-    for (stem, e, room), segs in acc.items():
-        i0, i1, w = ep_window(stem, e, N)
-        buf = np.zeros((2, i1 - i0))
-        for a, x in segs:
-            lo, hi = max(a, i0), min(a + x.shape[1], i1)
-            if hi > lo:
-                buf[:, lo - i0:hi - i0] += x[:, lo - a:hi - a]
-        if room != 'dry':
-            h = irs[room]
-            buf = np.stack([conv(buf[c], h[c])[:buf.shape[1]] for c in (0, 1)])
-        bus[stem][:, i0:i1] += buf * w
-    rm, rs = rides(shots)
-    bus['music'] *= float(db(MUSIC_DB)) * curve(rm, N, kind='db')
-    bus['sfx'] *= float(db(SFX_DB)) * curve(rs, N, kind='db')
-    for k in bus:
-        bus[k] = hp(bus[k], 22, 2)
-    bus['music'] = eq(bus['music'], 9000, 1.5, .7, 'hs')
-    # one centre for the low end
-    for k, f in dict(music=130, sfx=95).items():
-        mid, side = (bus[k][0] + bus[k][1]) / 2, (bus[k][0] - bus[k][1]) / 2
-        side = hp(side, f, 2) * .9
-        bus[k] = np.stack([mid + side, mid - side])
-    t = np.arange(N) / SR
-    edge = smoothstep((t - START_FADE[0]) / (START_FADE[1] - START_FADE[0])) ** .5
-    edge *= np.cos(np.pi / 2 * np.clip((t - END_FADE[0]) / (END_FADE[1] - END_FADE[0]), 0, 1)) ** 2
-    for k in bus:
-        bus[k] *= edge
-    return bus
+    from sound_mix import EPOCHS
+    return sound_bus.mixdown(acc, N, shots, EPOCHS, SHOT_M, SHOT_S, RAMP, MUSIC_DB, SFX_DB, START_FADE, END_FADE)
 
 
 def finish(bus, log=print):
     """Bring the mix to -14 LUFS under a soft limiter (the same gain on both stems), so the driver's limiter has no work."""
-    mix = bus['music'] + bus['sfx']
-    I0 = core.loudness(mix)[0]
-    g = float(db(-14.0 - I0))
-    lg = core.limiter_gain(mix * g, -2.6, look=.006, rel=.25)
-    red = -20 * np.log10(lg.min())
-    hit = np.flatnonzero(lg < .84)
-    secs = sorted(set((hit // (SR // 10)).tolist()))
-    log(f'pre {I0:.1f} LUFS, gain {20 * np.log10(g):+.1f} dB, limiter max {red:.1f} dB, >1.5 dB at {[round(s / 10, 1) for s in secs][:30]}')
-    return {k: v * g * lg for k, v in bus.items()}
+    return sound_bus.finish(bus, log)
 
 
 def build(ctx):
@@ -160,12 +101,6 @@ def build(ctx):
     acc = render_parts(E, int(os.environ.get('LK_SOUND_JOBS', 4)), log)
     bus = mixdown(acc, N, ctx['shots'])
     out = finish(bus, log)
-    cues = []
-    for name, t in sorted(E.items(), key=lambda a: a[1]):
-        if name in CUES:
-            stem, band = CUES[name]
-            cues.append(dict(name=name, t=float(t), stem=stem, band=list(band)))
-        else:
-            log(f'warning: event {name} at {t:.2f}s has no sound')
+    cues = sound_bus.cue_list(E, CUES, log)
     log(f'build {time.time() - T0:.1f}s')
     return dict(music=out['music'].astype(np.float32), sfx=out['sfx'].astype(np.float32), cues=cues)

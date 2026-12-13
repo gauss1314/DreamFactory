@@ -13,6 +13,7 @@ import numpy as np
 from core import *
 from inst import *
 from sound_mix import *
+from sound_theme import STATEMENT, STATEMENT_LH, TH8, HAR, VV8, COUNTER
 
 
 def mel(t_bar1, beat, items, base_v, art=None):
@@ -42,11 +43,7 @@ def m_s2(E):
     out = Out()
     b = .72
     t1 = E['s2.hatch'] + .55 + b          # bar 1 downbeat: the otter is up and walking to the lamp
-    M = [(-1, 1, 'Bb4', .40), (0, 1.5, 'Eb5', .46), (1.5, .5, 'F5', .38), (2, 1, 'G5', .44),
-         (3, 1, 'F5', .40), (4, 1, 'Eb5', .38), (5, 1, 'C5', .36), (6, 3.2, 'Bb4', .40)]
-    L = [(0, 'Eb2', .26, 2.9), (0.02, 'Bb2', .22, 2.8), (1, 'G3', .20, 1.9), (2, 'Bb3', .19, .95),
-         (3, 'Ab2', .25, 2.9), (4, 'Eb3', .20, 1.9), (5, 'C4', .18, .95),
-         (6, 'Bb2', .24, 4.0), (6.5, 'F3', .19, 3.4), (7, 'Eb4', .18, .95), (8, 'D4', .20, 3.0)]
+    M, L = STATEMENT, STATEMENT_LH
     notes = [(t1 + x * b, nm, v, d * b + .15) for x, d, nm, v in M] + [(t1 + x * b, nm, v, h * b + .1) for x, nm, v, h in L]
     piano(out, notes, 4.0, 40, peds=((t1 - b - .2, .9), (t1 + 3 * b - .05, .7), (t1 + 6 * b - .05, .7)))
     return out.pack()
@@ -207,14 +204,7 @@ def s8_grid(E):
     return E['s8.sweep'] - bar, bar / 3            # bar 1 downbeat, beat
 
 
-# melody: Bb | Eb . F G | Bb5 - Ab | G F Eb | C . Bb D | Eb
-TH8 = [(-1, 1, 'Bb4'), (0, 1.5, 'Eb5'), (1.5, .5, 'F5'), (2, 1, 'G5'), (3, 2, 'Bb5'), (5, 1, 'Ab5'),
-       (6, 1, 'G5'), (7, 1, 'F5'), (8, 1, 'Eb5'), (9, 1.5, 'C5'), (10.5, .5, 'Bb4'), (11, 1, 'D5'), (12, 3.5, 'Eb5')]
-# harmony per segment: (beat, dur, bass, [tenor, alto, soprano-ish inner])
-HAR = [(0, 3, 'Eb2', ['Bb3', 'Eb4', 'G4']), (3, 2, 'Ab1', ['Ab3', 'C4', 'Eb4']), (5, 1, 'F1', ['Ab3', 'C4', 'F4']),
-       (6, 1, 'C2', ['G3', 'C4', 'Eb4']), (7, 1, 'Ab1', ['Ab3', 'C4', 'F4']), (8, 1, 'Bb1', ['G3', 'Bb3', 'Eb4']),
-       (9, 1.5, 'Ab1', ['Ab3', 'C4', 'Eb4']), (10.5, 1.5, 'Bb1', ['Ab3', 'D4', 'F4']), (12, 3.5, 'Eb2', ['Bb3', 'Eb4', 'G4'])]
-VV8 = [.78, .86, .84, (.88, .92), (.95, 1.05), .95, 1.0, .94, .9, .84, .78, .74, (.6, .25)]
+# melody, harmony and dynamics: TH8, HAR, VV8 from the shared sound_theme
 X8B = [(48.2, -4), (49.0, 0), (54.6, 0), (55.4, -1.5), (56.6, -5), (57.2, -11), (58.2, -20), (59.4, -40)]
 
 
@@ -244,8 +234,7 @@ def m_s8a(E):
     # violas and cellos: the inner chord, cellos with a tenor counter-line
     S(out, 'vla', [(t1 + x * b, d * b, K(v[1]), .85) for x, d, bs, v in HAR], 0, 303, ep=2, expr=x8(E))
     S(out, 'vla', [(t1 + x * b, d * b, K(v[0]), .8) for x, d, bs, v in HAR], -2, 304, n=6, ep=2, expr=x8(E))
-    ct = [(0, 1, 'G3'), (1, 1, 'Ab3'), (2, 1, 'Bb3'), (3, 1.5, 'C4'), (4.5, .5, 'Bb3'), (5, 1, 'Ab3'), (6, 1, 'G3'), (7, 1, 'Ab3'), (8, 1, 'Bb3'),
-          (9, 1.5, 'Eb4'), (10.5, 1.5, 'D4'), (12, 3.5, 'Eb3')]
+    ct = COUNTER
     S(out, 'vc', [(t1 + x * b, d * b, K(nm), .88 if x < 12 else (.7, .3)) for x, d, nm in ct], 0, 305, ep=2, expr=x8(E), vib=1.2)
     bl = [(t1 + x * b - (.02 if x else 0), d * b * .98, K(bs), .95 if x < 12 else (.75, .3), dict(art='det')) for x, d, bs, v in HAR]
     S(out, 'cb', bl, 3, 306, ep=2, art='det', expr=x8(E))
