@@ -260,9 +260,9 @@ node pipeline/cli.mjs run films/red-scarf --no-video     # 文字层检查（只
 
 | 线 | 负责 | 只写这些文件 |
 | --- | --- | --- |
-| 水獭线 | 水獭的全部表演，前肢和轮廓的改进 | `otteract.py`；共用 `world/otter.py` 的改进（加参数，《守灯人》逐像素不变或只变好） |
+| 水獭线 | 水獭的全部表演，前肢和轮廓的改进 | `otteract.py`、`otteract_scarf.py`、`props.py`（马灯、小鱼）；共用 `world/otter.py` 的改进（加参数，《守灯人》逐像素不变或只变好） |
 | 海鸥线 | 小海鸥（模型、受伤和痊愈、扑翅、起飞、滑翔、剪影）和成年鸥群 | `gull.py`、`gullact.py`、`flock.py` |
-| 雪岸线 | s1–s5：雪暮的岛、海岸和礁缝、石阶和小屋门；雪；马灯和脚印 | `shots/s1_*.py`–`shots/s5_*.py`、`shore.py`、`snow.py`、`props.py`；共用模块的加法（`lighthouse.paint_tower` 的积雪） |
+| 雪岸线 | s1–s5：雪暮的岛、海岸和礁缝、石阶和小屋门；雪；马灯和脚印 | `shots/s1_*.py`–`shots/s5_*.py`、`shore.py`、`snow.py`；共用模块的加法（`lighthouse.paint_tower` 的积雪） |
 | 塔顶线 | s10–s18：走廊、午后和日落的海、俯视坠落、远景归港；渔船 | `shots/s10_*.py`–`shots/s18_*.py`、`gallery.py`、`seascape.py`；共用模块的加法（走廊从《守灯人》s9 提取到 `world/`） |
 | 室内线 | s6–s9、s19：塔脚小屋（新场景，水粉味）、灯室（沿用） | `shots/s6_*.py`–`shots/s9_*.py`、`shots/s19_*.py`、`cottage.py`；共用 `world/lamproom.py` 的加法（本片的机位） |
 | 声音线 | 配乐（《守灯人》的主题动机加一个小海鸥的短动机）、音效（雪、风、炉火、海鸥叫、扑翅、啄、吞、冰柱滴水、门、汽笛） | `sound*.py` |
