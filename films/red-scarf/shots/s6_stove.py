@@ -231,29 +231,51 @@ class Shot:
         c = Cel(int(x1 - x0 + 2 * pad), int(y1 - y0 + 2 * pad), X0, Y0)
         q = self.hole_q
         c.clip(q)
-        c.fill(q, '#4a1e22')
         w, h = x1 - x0, y1 - y0
         d = f // 2
         r = np.random.default_rng(6000 + d)
-        # embers
-        ey = y1 - h * .16
-        c.fill(np.array([[x0, y1], [x0, ey + r.normal(0, 2)], [x0 + w * .3, ey - h * .05], [x0 + w * .6, ey + 2], [x1, ey - h * .04], [x1, y1]]), '#c8442a')
-        for j in range(7):
-            ex, eyy = x0 + w * (j + r.uniform(.1, .9)) / 7, ey + r.uniform(0, h * .12)
-            c.fill(np.array([[ex + 5 * math.cos(a), eyy + 3 * math.sin(a)] for a in np.linspace(0, 6.3, 8)]), '#ffb050', .8)
-        # flames: three to four tongues, each re-drawn on twos
-        for j in range(4):
-            fx = x0 + w * (.18 + .22 * j) + r.normal(0, w * .03)
-            fh = h * (.55 + .25 * math.sin(d * .9 + j * 1.7) + r.normal(0, .06)) * k
-            fw = w * (.16 + .03 * r.normal())
-            lean = r.normal(0, .12)
-            P = np.array([[fx - fw, ey + 4], [fx - fw * .7, ey - fh * .35], [fx + lean * fh * .4 - fw * .2, ey - fh * .75],
-                          [fx + lean * fh, ey - fh], [fx + lean * fh * .4 + fw * .3, ey - fh * .7], [fx + fw * .8, ey - fh * .3], [fx + fw, ey + 4]])
-            c.fill(spl(P, closed=True), '#ff7a30', .9)
-            Pm = (P - P.mean(0)) * .62 + P.mean(0) + [0, fh * .1]
-            c.fill(spl(Pm, closed=True), '#ffc060', .95)
-            Pi = (P - P.mean(0)) * .32 + P.mean(0) + [0, fh * .2]
-            c.fill(spl(Pi, closed=True), '#fff0c0', .95)
+        # the back of the firebox: soot-dark at the top, hot at the bottom where the bed glows
+        for (u0, u1, col) in ((0, .45, '#3a161c'), (.35, .75, '#6a2420'), (.62, 1.0, '#a83a24')):
+            c.fill(np.array([[x0 - 2, y0 + h * u0], [x1 + 2, y0 + h * u0], [x1 + 2, y1 + 2], [x0 - 2, y1 + 2]]), col, .85)
+        ey = y1 - h * .20                                   # top of the ember bed
+        # tongues of flame rising from behind the logs: each a curved centre line, a width that swells and tapers,
+        # a tip that licks sideways; three nested colours, the hottest low and in the middle
+        def tongue(fx, fh, fw, ph, sd):
+            s_ = np.linspace(0, 1, 14)
+            sway = (np.sin(s_ * 3.2 + ph) * .10 + np.sin(s_ * 7.1 + ph * 1.7) * .04) * fh * s_ ** 1.4
+            cx = fx + sway; cy = ey + 6 - fh * s_
+            wd = fw * (1 - s_) ** .75 * (1 + .25 * np.sin(s_ * 5 + sd))
+            return np.vstack([np.c_[cx - wd, cy], np.c_[cx[::-1] + wd[::-1], cy[::-1]]])
+        n_t = 5
+        for j in range(n_t):
+            fx = x0 + w * (.14 + .72 * j / (n_t - 1)) + r.normal(0, w * .025)
+            mid = 1 - abs(j - (n_t - 1) / 2) / ((n_t - 1) / 2) * .45
+            fh = h * mid * (.50 + .16 * math.sin(d * .9 + j * 1.7) + r.normal(0, .05)) * k
+            fw = w * (.11 + .02 * r.normal())
+            ph = d * .8 + j * 2.1
+            T = tongue(fx, fh, fw, ph, j)
+            c.fill(spl(T, closed=True), '#ff6a2a', .85)
+            c.fill(spl(tongue(fx, fh * .72, fw * .62, ph + .3, j + 1), closed=True), '#ffb04a', .92)
+            c.fill(spl(tongue(fx, fh * .40, fw * .34, ph + .5, j + 2), closed=True), '#fff0c0', .95)
+        # two split logs across the bed, dark, with a glowing underside and cracks of fire along them
+        for (a, b, th, sd) in (((x0 + w * .05, ey + h * .02), (x1 - w * .12, ey - h * .06), h * .10, 1),
+                               ((x0 + w * .30, ey - h * .07), (x1 - w * .02, ey + h * .03), h * .085, 2)):
+            a, b = np.array(a), np.array(b)
+            dv = (b - a) / np.linalg.norm(b - a); nv = np.array([-dv[1], dv[0]])
+            Lg = np.array([a + nv * th * .5, b + nv * th * .5, b - nv * th * .5, a - nv * th * .5])
+            c.fill(Lg, '#2a1a1e')
+            c.fill(np.array([a + nv * th * .5, b + nv * th * .5, b + nv * th * .15, a + nv * th * .15]), '#c8502a', .8)
+            for m in range(3):
+                t0 = r.uniform(.15, .7); t1 = t0 + r.uniform(.08, .2)
+                c.line(np.array([a + (b - a) * t0 - nv * th * r.uniform(-.1, .2), a + (b - a) * t1 - nv * th * r.uniform(-.1, .2)]), 1.6, '#ff9a40', taper=(.3, .3), seed=sd * 10 + m, alpha=.8)
+            c.fill(np.array([b + nv * th * .5 * math.cos(t) + dv * th * .22 * math.sin(t) for t in np.linspace(0, 6.3, 10)]), '#5a3428')
+        # the ember bed in front: a glowing heap, broken into lumps, brightest in the cracks
+        c.fill(np.array([[x0, y1 + 2], [x0, ey + h * .08], [x0 + w * .3, ey + h * .03], [x0 + w * .6, ey + h * .07], [x1, ey + h * .04], [x1, y1 + 2]]), '#9a2e22')
+        for j in range(11):
+            ex, eyy = x0 + w * (j + r.uniform(.1, .9)) / 11, ey + h * .07 + r.uniform(0, h * .10)
+            col = ['#ff8a3a', '#ffc060', '#e05a2a'][j % 3]
+            rx = r.uniform(2.5, 7.); ry = rx * r.uniform(.35, .6)
+            c.fill(np.array([[ex + rx * math.cos(a), eyy + ry * math.sin(a) * (1 + .3 * math.sin(3 * a + j))] for a in np.linspace(0, 6.3, 9)]), col, (.3 + .35 * k) * r.uniform(.5, 1))
         c.unclip()
         # the door leaf, swung open on its hinge: iron outside, its inside face lit by the fire
         L = self.leaf

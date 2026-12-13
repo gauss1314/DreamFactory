@@ -20,7 +20,7 @@ from lp.paint import rgb, mix, smooth, ramp, fbm, warp_by, repaint, Canvas, arcs
 from lp.cam import Camera3D, voronoi_crevice
 
 cv2.setNumThreads(2)
-VER = 'c10'
+VER = 'c12'
 
 # ------------------------------------------------------------------ the room
 X0, X1 = -1.9, 1.9          # left wall (stove), right wall (door)
@@ -287,11 +287,19 @@ def elements(mat, P, N):
     k = mat == M_BASKET
     bx, by, br, bz0, bz1 = BASKET
     az = np.arctan2(y - by, x - bx)
-    band = np.floor((z - bz0) / .032).astype(np.int64)
-    rib = np.floor((az + math.pi) / (2 * math.pi) * 22).astype(np.int64)
+    # wicker, not bricks: thin weavers, each passing in front of one stake and behind the next (so the rows are
+    # staggered), round in section: light in the middle of each pass, dipping dark where it goes behind a stake
+    band = np.floor((z - bz0) / .019).astype(np.int64)
+    ph = (az + math.pi) / (2 * math.pi) * 26 + .5 * (band % 2)
+    rib = np.floor(ph).astype(np.int64)
+    fr = ph - rib
+    vz = ((z - bz0) / .019) % 1.0
     inner = ((x - bx) * N[..., 0] + (y - by) * N[..., 1] < 0)
-    eid[k] = (61000 + band * 50 + rib * 2 + inner)[k]
-    alb[k] = (rgb('#b08a58') * (.82 + .3 * _h(band, rib % 3))[..., None] * np.where(((x - bx) * N[..., 0] + (y - by) * N[..., 1] < 0), .72, 1.)[..., None])[k]
+    eid[k] = (61000 + band * 60 + rib * 2 + inner)[k]
+    roll = (.62 + .45 * np.sin(math.pi * fr) ** .7) * (.8 + .25 * np.sin(math.pi * vz))
+    rim = (z > bz1 - .022)
+    alb[k] = (rgb('#c09a62') * (roll * (.9 + .16 * _h(band, rib % 3)) * np.where(rim, 1.12, 1.))[..., None]
+              * np.where(inner, .72, 1.)[..., None])[k]
     tg[k] = np.stack([-np.sin(az), np.cos(az), np.zeros_like(az)], -1)[k]
     k = mat == M_BED
     ang = np.floor((np.arctan2(y - by, x - bx) + math.pi) / (2 * math.pi) * 5).astype(np.int64)
@@ -492,7 +500,7 @@ def seams(eid, mat, img, seed=3):
     for dy, dx in ((0, 1), (1, 0)):
         e |= eid != np.roll(np.roll(eid, dy, 0), dx, 1)
     brk = fbm(H, W, (40, 12), (1, .5), seed) > -.6
-    e = e & brk & ~np.isin(mat, (M_GLASS,))
+    e = e & brk & ~np.isin(mat, (M_GLASS, M_BASKET))     # the wicker gets its own shading (weave), not lines
     m = cv2.GaussianBlur(e.astype(f32), (0, 0), .75) * 1.3
     dark = img * np.array([.42, .36, .44], f32)
     return img * (1 - np.clip(m, 0, .8)[..., None]) + dark * np.clip(m, 0, .8)[..., None]
@@ -578,6 +586,24 @@ def hangings(cam, mat, img):
     return (img * (1 - lay[..., 3:4] * k) + lay[..., :3] * k).astype(f32)
 
 
+def weave(mat, P, img):
+    """the basket's wicker after the brush: each weaver round and lit in the middle of its pass, dark where it dips
+    behind a stake, a hairline of shadow under each row"""
+    k = mat == M_BASKET
+    if not k.any(): return img
+    bx, by, br, bz0, bz1 = BASKET
+    x, y, z = (P[..., i].astype(f32) for i in range(3))
+    az = np.arctan2(y - by, x - bx)
+    band = np.floor((z - bz0) / .019)
+    ph = (az + math.pi) / (2 * math.pi) * 26 + .5 * (band % 2)
+    fr = ph - np.floor(ph)
+    vz = ((z - bz0) / .019) % 1.0
+    sh = (.58 + .5 * np.clip(np.sin(math.pi * fr), 0, 1) ** .6) * (.72 + .36 * np.clip(np.sin(math.pi * vz), 0, 1) ** .5)
+    sh = cv2.GaussianBlur(sh.astype(f32), (0, 0), .6)
+    sh = np.where(k, sh / .95, 1.)[..., None]
+    return (img * sh).astype(f32)
+
+
 class Set:
     """one camera on the cottage: the painted albedo plate, its geometry buffers and the light pieces, cached"""
 
@@ -594,6 +620,7 @@ class Set:
             ao = _ao(mat, P, N)
             A, eid_w = paint_albedo(self.cam, mat, eid, alb, P, N, tg)
             A = seams(eid_w, mat, A)
+            A = weave(mat, P, A)
             A = hangings(self.cam, mat, A)
             self.alb = alb.astype(np.float16); self.A = A.astype(np.float16); self.mat = mat.astype(np.int8)
             self.eid = eid.astype(np.int32); self.P = P.astype(np.float16); self.N = N.astype(np.float16); self.ao = ao.astype(np.float16)
