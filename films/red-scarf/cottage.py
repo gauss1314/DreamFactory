@@ -63,7 +63,7 @@ ALB = {M_FLOOR: '#8a6248', M_STONE: '#8a7c80', M_MORTAR: '#5e5262', M_BOARD: '#8
 CAMS = {
     's6': dict(eye=(0.0, -.60, .42), target=(-.55, 1.30, .50), f=1150),
     's9': dict(eye=(.25, -.10, .48), target=(-.05, 1.95, .62), f=1200),
-    's8': dict(eye=(.12, 1.40, 1.45), target=(.40, 2.42, 1.22), f=1500),       # the window close, right of centre
+    's8': dict(eye=(.15, .75, 1.33), target=(.35, 2.20, 1.24), f=1650),        # the window close, right of centre, the shelf's end at left
 }
 
 

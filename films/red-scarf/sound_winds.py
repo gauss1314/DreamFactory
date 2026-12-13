@@ -92,6 +92,11 @@ def winds(notes, kind='cl', players=1, seed=1, expr=None, tail=.5, art='leg'):
                 pit_t += [on - gl * .6, on + gl * .4]
                 pit_v += [pit_v[-1], pm]
             else:
+                # hold the last note's pitch up to this attack: without it the line glides across the whole of the
+                # last note (a tongued or soft change of note is a step, not a portamento)
+                if pit_t:
+                    pit_t.append(on - .012)
+                    pit_v.append(pit_v[-1])
                 pit_t += [on - .01, on + .045]
                 pit_v += [pm - .25 * w['chiff'], pm]
             if a_ == 'stac':
@@ -126,7 +131,9 @@ def winds(notes, kind='cl', players=1, seed=1, expr=None, tail=.5, art='leg'):
         k2 = 7
         wv = np.hanning(k2 + 2)[1:-1]
         dyn = np.convolve(np.pad(dyn, k2 // 2, mode='edge'), wv / wv.sum(), 'valid')[:nc]
-        pit = np.interp(tc, pit_t, pit_v)
+        # attacks closer together than the points above: keep the times rising so np.interp stays defined
+        pt = np.maximum.accumulate(np.array(pit_t) + np.arange(len(pit_t)) * 1e-6)
+        pit = np.interp(tc, pt, pit_v)
         vd, vr = w['vib']
         vph = 2 * np.pi * np.cumsum(vr * r.uniform(.94, 1.06) * (1 + .05 * slow(nc, 2, seed * 7 + p, CR))) / CR + r.uniform(0, 6.28)
         cents = vd * vdep * np.sin(vph) * r.uniform(.8, 1.2) + 2.0 * slow(nc, 2.0, seed * 11 + p, CR)

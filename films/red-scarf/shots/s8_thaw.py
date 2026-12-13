@@ -1,7 +1,7 @@
 """s8 Thaw (144 f).  Interior lane; nobody acts.
 
-The cottage window close to, by day: days go by in six seconds.  The cold daylight comes and goes (dim at 0, 2, 4
-and 6 s, full at each drip), clouds hurry over, the snow on the ground outside and on the outer sill sinks away
+The cottage window close to, by day: days go by in six seconds.  The cold daylight comes and goes (dim at 0, 2 and 4 s,
+full at each drip and held from the last one to the cut), clouds hurry over, the snow on the ground outside and on the outer sill sinks away
 patch by patch (world.snow_depth_s8), the frost in the pane corners draws back, and from the icicles under the
 outer lintel one drop falls at each `drip` and strikes the sill.  Quiet, left empty on purpose.
 
@@ -27,7 +27,7 @@ DRIP_X = .655                        # the icicle that drips, over the right-han
 ICE_Y = OUT_Y - .018                 # icicles hang from the lintel's front edge
 TIP_Z = LINTEL_Z - .255
 GRAV = 9.81
-VER = 'v4'
+VER = 'v5'
 
 
 def _px(p):
@@ -45,13 +45,14 @@ def drips():
 
 def daylight(f):
     """0..1: the light of the days going by.  Dim at the start, between drips and at the end; full at each drip
-    (the thaw comes at midday).  Cosine-eased between those keys, so it never steps."""
+    (the thaw comes at midday), and the last day stays.  Cosine-eased between those keys, so it never steps."""
     t = f / FPS
     d = drips()
     keys = [(0., 0.)]
     for i, td in enumerate(d):
         keys.append((td, 1.))
-        keys.append(((td + d[i + 1]) / 2 if i + 1 < len(d) else world.FRAMES[KEY] / FPS, 0.))
+        # the last day does not close: it holds into the morning of s9
+        keys.append(((td + d[i + 1]) / 2, 0.) if i + 1 < len(d) else (world.FRAMES[KEY] / FPS, 1.))
     for (t0, a), (t1, b) in zip(keys[:-1], keys[1:]):
         if t0 <= t <= t1:
             u = (t - t0) / max(t1 - t0, 1e-6)
@@ -105,8 +106,8 @@ def _outside(seed=81):
     is_g = (d[..., 2] < 0) & (Dg < edge)
     is_sea = ~is_g & (el < sea_el)
     # bare ground: winter grass and heather, grey rocks breaking through, darker wet earth in the hollows
-    rk = smooth(.55, .75, rock + .25 * fine)
-    grass = ramp(np.clip(.5 + .25 * big + .15 * fine, 0, 1), [(0, '#5e6450'), (.5, '#7a7c5e'), (1, '#94906c')])
+    rk = smooth(.48, .68, rock + .25 * fine)
+    grass = ramp(np.clip(.5 + .25 * big + .15 * fine, 0, 1), [(0, '#625c56'), (.5, '#7e7666'), (1, '#9a8e76')])   # winter straw, not green
     stone = ramp(np.clip(.5 + .3 * fine, 0, 1), [(0, '#5a5668'), (.6, '#7a7688'), (1, '#9894a4')])
     bare = grass * (1 - rk[..., None]) + stone * rk[..., None]
     wet = smooth(.4, .9, -big) * (1 - rk) * .5
