@@ -3,11 +3,14 @@ its left wing drooping, snow on its back, shivering.  The lantern's warm light c
 and sways on the stone (the otter is holding it, standing just off to the right).  At `hiss` (2.0 s) it gapes and
 hisses, the good wing half raised.  The camera is low, at the gull's eye."""
 import math
+import cv2
 import numpy as np
 from lp import FPS, W, H
 from lp.cam import Camera3D
 import shore
+import snow
 import world
+from lp.paint import rgb, repaint
 
 KEY = 's3'
 FOCAL, CX = 1800., 1024.
@@ -33,7 +36,7 @@ def _marks():
 class Shot(shore.ShoreShot):
     n = 144
     key = KEY
-    VER = 'v4'
+    VER = 'v10'
     SEED = 30
     EYE, FOCAL, CX, CY = EYE, FOCAL, CX, CY
     CAST = ('gull',)
@@ -45,19 +48,63 @@ class Shot(shore.ShoreShot):
     CAP_SIZES = (12., 6.)
     ROCK_SIZES = (16, 8, 3.2)
     SUN_X = -300.
-    LAMP_R = 3.2
-    LAMP_AMT = .8
+    LAMP_R = 2.2
+    LAMP_AMT = 1.0
     NEAR_OP = .55
     finish = dict(hal_amt=.14, vig=.16)
     M = _marks()
 
+    def extra_plate(self, cam, img):
+        """the snow right by the lens is out of focus and in the gap's shadow: soften and cool the bottom of the frame"""
+        y = np.arange(H, dtype=np.float32)[:, None, None]
+        k = np.clip((y - 960) / 190, 0, 1)
+        img = img * (1 - k) + cv2.GaussianBlur(img, (0, 0), 9) * k
+        return img + (k * .35) * (rgb('#55588e') - img)
+
     def after_rocks(self, cam, R):
-        return shore.crevice_dark(cam, R, w=shore.CREVICE_W, h=shore.CREVICE_H)
+        """close round the gull the crevice itself, painted for this close shot: the dark back of the gap, two jaws of
+        rock leaning in over it from both sides (the gap narrows above its head), snow banked at their feet"""
+        cr = lambda poly, sd, **k: shore.crag(H, W, poly, sd, **k)
+        back = cr([(640, -60), (1110, -60), (1160, 852), (620, 852)], 301, tone=-2.3, cells=10, ledges=.4, sizes=(14, 7, 3))
+        jl = cr([(-90, 885), (-90, -90), (880, -90), (858, 110), (812, 330), (768, 520), (726, 700), (700, 868), (660, 885)], 302, tone=-.4, cells=26)
+        jr = cr([(990, -90), (1640, -90), (1760, 160), (1900, 330), (W + 90, 420), (W + 90, 880), (1180, 875), (1140, 760),
+                 (1118, 560), (1076, 330), (1030, 120)], 303, tone=.2, cells=24)
+        L = back
+        for X in (jl, jr):
+            L = X + L * (1 - X[..., 3:4])
+        L = L + R * (1 - L[..., 3:4])
+        # nothing of the rock shows below the jaws' feet: there the floor's snow lies
+        y = np.arange(H, dtype=np.float32)[:, None, None]
+        xg = np.arange(W, dtype=np.float32)[None, :, None]
+        cut = 905 - 52 * np.clip(np.minimum(xg - 680, 1160 - xg) / 40, 0, 1)        # in the gap's mouth the floor comes up to its feet
+        L = L * np.clip((cut - y) / 14, 0, 1)
+        # snow banked at the jaws' feet: a soft cushion with a lumpy top, lit on top, its foot melting into the floor
+        r = np.random.default_rng(304)
+        pal = [rgb(c) for c in snow.PAL]
+        A = np.zeros((H, W), np.float32); C = np.zeros((H, W, 3), np.float32)
+        yy = np.arange(H, dtype=np.float32)[:, None]
+        for (xa, xb, ya, yb, hmax) in ((-60, 712, 905, 882, 60), (1135, W + 60, 878, 900, 70)):
+            xs = np.arange(max(0, xa), min(W, xb))
+            base = np.interp(xs, [xa, xb], [ya, yb])
+            hump = np.zeros(xs.size)
+            for k in range(9):
+                c, wd = r.uniform(xa, xb), r.uniform(60, 220)
+                hump += r.uniform(.3, 1.0) * np.exp(-((xs - c) / wd) ** 2)
+            hump = hmax * (.25 + hump / max(hump.max(), 1e-6) * .75)
+            ends = np.clip(np.minimum(xs - xa, xb - xs) / 60, 0, 1)
+            top = base - hump * ends
+            t = (yy - top[None]) / np.maximum(base + 30 - top, 1)[None]           # 0 at the top, 1 at the foot
+            a = np.clip((yy - top[None]) * 1.5, 0, 1) * np.clip((base[None] + 30 - yy) / 26, 0, 1)
+            col = (pal[4][None, None] * np.clip(1 - t * 2.5, 0, 1)[..., None] + pal[3][None, None] * np.clip(t * 2.5, 0, 1)[..., None])
+            sub = A[:, xs]; A[:, xs] = np.maximum(sub, a); C[:, xs] = np.where((a > sub)[..., None], col, C[:, xs])
+        C = repaint(C, (12, 6, 3), seed=305, angle=np.full((H, W), 0.0, np.float32), mask=A, thr=(0, .006, .01), aspect=3.5, jit=(.004, .012, .015), op=.8, dry=.3, curve=.5)
+        B = np.dstack([C * A[..., None], A])
+        return B + L * (1 - B[..., 3:4])
 
     def lantern(self, f, acts):
         """the lantern in the otter's paw, out of frame right and low: it sways a little as the otter breathes and
         shifts its weight, so the warm light moves on the stone (a slow, smooth sway; nothing jumps)"""
         t = f / FPS
-        x = W + 260 + 40 * math.sin(t * 1.3 + .4) + 18 * math.sin(t * 3.1)
+        x = W + 90 + 40 * math.sin(t * 1.3 + .4) + 18 * math.sin(t * 3.1)
         y = GULL_Y - .35 * GULL_S + 30 * math.sin(t * 1.3 + 1.9) + 10 * math.sin(t * 2.6 + .3)
         return (x, y), 1.0

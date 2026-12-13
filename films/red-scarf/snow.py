@@ -270,7 +270,7 @@ def footprints(img, prints, f, scale, light_dir=(-.6, -.8)):
     sh, hi = rgb('#55588e'), rgb('#e4e0f4')
     for (x, y, fd, side, facing) in sel:
         rr = np.random.default_rng(int(x * 7 + y * 13) & 0xffff)
-        L = scale * .095 * rr.uniform(.9, 1.1); Wd = L * .62
+        L = scale * .062 * rr.uniform(.85, 1.1); Wd = L * .7          # an otter's hind paw: ~5 cm long
         t = np.linspace(0, 2 * math.pi, 14, endpoint=False)
         sq = .48                                   # seen from low: an oval squashed in depth
         jit = 1 + rr.uniform(-.08, .08, 14)

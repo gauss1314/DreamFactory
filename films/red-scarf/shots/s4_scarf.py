@@ -38,7 +38,7 @@ def _marks():
 class Shot(shore.ShoreShot):
     n = 192
     key = KEY
-    VER = "v11"
+    VER = "v14"
     SEED = 40
     EYE, FOCAL, CX, CY = EYE, FOCAL, CX, CY
     CAST = ('gull', 'otter')
@@ -48,11 +48,16 @@ class Shot(shore.ShoreShot):
     CAP_SIZES = (8., 4.)
     ROCK_SIZES = (12, 6, 2.6)
     SUN_X = -300.
-    LAMP_R = 1.15
+    LAMP_R = 1.9
+    LAMP_AMT = 1.0
+    LAMP_AIR = .08
     M = _marks()
 
     def after_rocks(self, cam, R):
         return shore.crevice_dark(cam, R)
+
+    def after_bank(self, cam, img):
+        return shore.mouth(img, self.M['nest'], 230, 330)
 
     def lantern(self, f, acts):
         if f / FPS >= world.ev(KEY, 'setdown'):

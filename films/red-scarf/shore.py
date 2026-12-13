@@ -121,20 +121,120 @@ def shore_rocks():
     P = island.prism
     R = []
     # the big rock: a taller slab left of the crevice, a lower one right of it, a third behind closing the gap
-    R.append(dict(P(-1.82, 4.78, .42, .32, -.03, .62, r, k=10, tilt=(.12, .02), rough=.1, flare=.12), name='big_l'))
-    R.append(dict(P(-.72, 4.86, .34, .30, -.03, .44, r, k=9, tilt=(-.16, .03), rough=.1, flare=.12), name='big_r'))
-    R.append(dict(P(-1.27, 5.30, .36, .25, -.03, .52, r, k=8, tilt=(0, .05)), name='big_b'))
-    R.append(dict(P(*LAMP_ROCK[:2], .16, .11, -.03, LAMP_ROCK[2], r, k=8, dome=.1, rough=.12, flare=.12), name='lamp'))   # s4: the lantern is set on it
+    R.append(dict(P(-1.82, 4.78, .42, .32, -.03, .62, r, k=10, tilt=(.12, .02), rough=.1, flare=.12, inset=.38, dome=.6), name='big_l'))
+    R.append(dict(P(-.72, 4.86, .34, .30, -.03, .44, r, k=9, tilt=(-.16, .03), rough=.1, flare=.12, inset=.40, dome=.6), name='big_r'))
+    R.append(dict(P(-1.27, 5.30, .36, .25, -.03, .52, r, k=8, tilt=(0, .05), inset=.40, dome=.6), name='big_b'))
+    R.append(dict(P(*LAMP_ROCK[:2], .16, .11, -.03, LAMP_ROCK[2], r, k=8, dome=.9, inset=.45, rough=.12, flare=.12), name='lamp'))   # s4: the lantern is set on it
     # lesser rocks along the beach
     for (cx, cy, rx, ry, z1, nm) in ((-3.4, 6.2, .5, .35, .40, 'l1'), (-2.9, 4.9, .22, .16, .14, 'l2'), (1.2, 6.4, .45, .35, .35, 'r1'),
                                      (2.6, 7.0, .6, .4, .45, 'r2'), (.45, 5.6, .18, .14, .10, 'p1'), (-4.8, 7.4, .5, .35, .35, 'l3'),
                                      (4.4, 6.0, .4, .3, .30, 'r3'), (3.5, 4.6, .25, .18, .15, 'r4'), (-5.5, 5.2, .35, .25, .25, 'l4')):
-        R.append(dict(P(cx, cy, rx, ry, -.03, z1, r, k=8, tilt=(r.normal(0, .05), r.normal(0, .04))), name=nm))
+        R.append(dict(P(cx, cy, rx, ry, -.03, z1, r, k=8, tilt=(r.normal(0, .05), r.normal(0, .04)), inset=.46, dome=.7), name=nm))   # worn round
     # the reef: low wet rocks running out past the waterline
     for (cx, cy, rx, ry, z1) in ((-3.0, 9.6, 1.1, .5, .35), (-1.2, 10.8, .8, .4, .25), (2.2, 10.2, 1.0, .45, .3), (4.6, 11.8, 1.3, .5, .4),
                                  (-5.8, 11.0, 1.2, .5, .3), (6.8, 9.8, .9, .4, .3)):
-        R.append(dict(P(cx, cy, rx, ry, -.3, z1, r, k=8, tilt=(r.normal(0, .04), r.normal(0, .03))), name='reef'))
+        R.append(dict(P(cx, cy, rx, ry, -.3, z1, r, k=8, tilt=(r.normal(0, .04), r.normal(0, .03)), inset=.42, dome=.6), name='reef'))
     return R
+
+
+def jagged(poly, seed, amp=.10, levels=4, closed=True, cap=300.):
+    """a hand-cut outline: every edge of poly split again and again, each new point pushed off the line by a share of
+    the edge's length (big notches first, then small ones) -- a rock's silhouette, never a ruler line"""
+    r = np.random.default_rng(seed)
+    P = np.asarray(poly, float)
+    for lv in range(levels):
+        Q = np.roll(P, -1, 0) if closed else P[1:]
+        A = P if closed else P[:-1]
+        d = Q - A
+        L = np.hypot(d[:, 0], d[:, 1])[:, None]
+        nrm = np.c_[-d[:, 1], d[:, 0]] / (L + 1e-9)
+        mid = (A + Q) / 2 + nrm * np.minimum(L, cap) * r.normal(0, amp, (len(A), 1)) + d * r.uniform(-.12, .12, (len(A), 1))
+        out = np.empty((len(A) * 2 + (0 if closed else 1), 2))
+        out[0:len(A) * 2:2] = A; out[1:len(A) * 2:2] = mid
+        if not closed: out[-1] = P[-1]
+        P = out
+        amp *= .62
+    return P
+
+
+def crag(h, w, poly, seed, light=(1., -.35), cells=24, tone=0., ledges=1.0, sizes=(16, 8, 3.5), stretch=1.9):
+    """a near rock face painted in screen space, for a close shot: a jagged silhouette, broken into facets (each one
+    stroke-painted in its own tone from ROCK, lit by its tilt toward `light`, a screen direction), dark cracks along
+    some facet joins, a lit lip where the silhouette faces the light, and snow lodged on the ledges that face up.
+    -> premult RGBA (h, w, 4)"""
+    r = np.random.default_rng(seed)
+    P = jagged(poly, seed + 1)
+    m8 = np.zeros((h, w), np.uint8)
+    cv2.fillPoly(m8, [np.round(P * 8).astype(np.int32)], 255, cv2.LINE_AA, 3)
+    a = m8.astype(f32) / 255
+    ys, xs = np.nonzero(a > .5)
+    if xs.size == 0:
+        return np.zeros((h, w, 4), f32)
+    x0, x1, y0, y1 = xs.min(), xs.max() + 1, ys.min(), ys.max() + 1
+    hh, ww = y1 - y0, x1 - x0
+    # facets: nearest of `cells` seeds, the distance stretched up and down (the stone splits along its bedding)
+    sx = r.uniform(x0, x1, cells); sy = r.uniform(y0, y1, cells)
+    yy, xx = np.mgrid[y0:y1, x0:x1].astype(f32)
+    xx = xx + 5 * fbm(hh, ww, (60, 20), (1, .5), seed + 2); yy = yy + 5 * fbm(hh, ww, (60, 20), (1, .5), seed + 3)   # planes, not blobs
+    best = np.full((hh, ww), 1e12, f32); lab = np.zeros((hh, ww), np.int32)
+    for i in range(cells):
+        d = (xx - sx[i]) ** 2 + ((yy - sy[i]) / stretch) ** 2
+        k = d < best; best[k] = d[k]; lab[k] = i
+    ang = r.uniform(0, 2 * math.pi, cells); tilt = r.uniform(.2, .9, cells)
+    nx, ny = np.cos(ang) * tilt, np.sin(ang) * tilt
+    lx, ly = np.asarray(light, float) / np.hypot(*light)
+    sh = nx * lx + ny * ly                                         # -1..1 per facet
+    pal = np.stack([rgb(c) for c in ROCK['rock']])
+    v = np.clip(2.6 + tone + 2.4 * sh + r.normal(0, .35, cells), 0, len(pal) - 1.01)
+    i0 = v.astype(int); fr = (v - i0)[:, None]
+    fcol = pal[i0] * (1 - fr) + pal[i0 + 1] * fr
+    G = fcol[lab]
+    # inside a facet the tone drifts a little, darker toward the foot (the snow's cool bounce lifts the very bottom)
+    yn = (yy - y0) / max(hh, 1)
+    G = G * (1 + .06 * fbm(hh, ww, (140, 50), (1, .5), seed + 4))[..., None] * (1.05 - .18 * yn)[..., None]
+    G = G + (smooth(.80, 1.0, yn) * .25)[..., None] * (rgb('#55588e') - G)
+    st = (np.arctan2(ny, nx) + math.pi / 2)[lab] + .15 * fbm(hh, ww, (120, 40), (1, .5), seed + 5)    # strokes across the tilt
+    g = repaint(G.astype(f32), sizes, seed=seed + 6, angle=st.astype(f32), lab=lab, thr=(0, .006, .010), aspect=3.2,
+                jit=(.010, .025, .03), op=.9, dry=.3, curve=.3)
+    # cracks: some of the facet joins, a dark broken line
+    jl = np.zeros((hh, ww), bool)
+    jl[:, 1:] |= lab[:, 1:] != lab[:, :-1]; jl[1:] |= lab[1:] != lab[:-1]
+    keep = np.isin(lab, np.nonzero(r.random(cells) < .55)[0])
+    jl &= keep & (fbm(hh, ww, (40, 14), (1, .5), seed + 7) > -.15)
+    jl = cv2.dilate(jl.astype(np.uint8), np.ones((2, 2), np.uint8)).astype(f32)
+    jl = cv2.GaussianBlur(jl, (0, 0), .7)
+    g = g + (jl * .75)[..., None] * (rgb('#14132e') - g)
+    full = np.zeros((h, w, 3), f32); full[y0:y1, x0:x1] = g
+    # the lit lip: the silhouette's edge where it faces the light
+    ab = cv2.GaussianBlur(a, (0, 0), 3)
+    gx_ = cv2.Sobel(ab, cv2.CV_32F, 1, 0, ksize=3); gy_ = cv2.Sobel(ab, cv2.CV_32F, 0, 1, ksize=3)
+    face = np.clip(-(gx_ * lx + gy_ * ly) / (np.hypot(gx_, gy_) + 1e-4), 0, 1)
+    lip = face * smooth(.0, .25, np.hypot(gx_, gy_)) * (fbm(h, w, (60, 20), (1, .5), seed + 8) > -.3)
+    full = full + (lip * .55)[..., None] * (rgb('#7a7298') - full)
+    # snow lodged on the ledges: along the top of each facet that faces up, a soft lumpy cushion
+    if ledges > 0:
+        cv = Canvas(img=full, h=h, w=w)
+        snowpal = [rgb(c) for c in snow.PAL]
+        for i in range(cells):
+            if ny[i] > -.3 or r.random() > .3 * ledges: continue
+            m = lab == i
+            top = m & ~np.vstack([np.zeros((6, ww), bool), m[:-6]])
+            ty, tx = np.nonzero(top)
+            if tx.size < 20: continue
+            o = np.argsort(tx); tx, ty = tx[o], ty[o]
+            run = int(min(tx.size, r.uniform(50, 150)))                # one short ledge, not the whole join
+            a0 = int(r.integers(0, tx.size - run + 1)); tx, ty = tx[a0:a0 + run], ty[a0:a0 + run]
+            nn = max(2, run // 22)
+            k = np.sort(r.choice(tx.size, nn, replace=False))
+            X = tx[k] + x0; Y = ty[k] + y0 + 3
+            wd = r.uniform(6, 15, nn) * (.6 + .4 * -ny[i])
+            col = snowpal[3] * (1 - (sh[i] > 0)) + snowpal[4] * (sh[i] > 0)
+            cv.strokes(arcs(X, Y - wd * .3, r.normal(0, .15, nn), wd * r.uniform(1.4, 2.6, nn), r.normal(0, .4, nn)), wd,
+                       jit_color(np.tile(col, (nn, 1)), r, val=.05), op=r.uniform(.8, 1., nn), seed=seed + 40 + i, shape='round')
+            cv.strokes(arcs(X, Y + wd * .25, r.normal(0, .15, nn), wd * r.uniform(1.2, 2.0, nn), 0), wd * .35,
+                       rgb(snow.PAL[1]), op=.5, seed=seed + 80 + i, shape='round')
+        full = cv.img
+    return np.dstack([full * a[..., None], a]).astype(f32)
 
 
 def paint_set(cam, rocks, key, seed=3, light=None, rock_light=None, slab=0., sizes=(7, 3.5, 1.8), tex=.05, cap_sizes=(5., 2.5), keep=.2, snowy=True, rim=.6, drape=(.10, .34), gain=1.0, dabs=0., thick=2.6, skirt=0., vmax=1.0):
@@ -163,10 +263,10 @@ def drifts(seed=5, x_range=(-12, 12), y_range=(-1, SEA_Y), dens=.28, scale=1.0):
     r = np.random.default_rng(seed)
     n = int((x_range[1] - x_range[0]) * (y_range[1] - y_range[0]) * dens / scale ** 2) + 4
     cx = r.uniform(x_range[0], x_range[1], n); cy = r.uniform(y_range[0] + .5, y_range[1] - 1.2, n)
-    th = r.normal(.35, .45, n)                              # ridge direction (radians from +X)
-    L = r.uniform(.8, 3.2, n) * scale; a = r.uniform(.03, .08, n) * (L / 2 / scale) ** .4 * scale
+    th = r.normal(.35, .7, n)                               # ridge direction (radians from +X): no two parallel
+    L = r.uniform(.6, 2.4, n) * scale; a = r.uniform(.03, .08, n) * (L / 2 / scale) ** .4 * scale
     sl, sw = r.uniform(.06, .14, n) * scale, r.uniform(.35, .8, n) * scale  # lee and windward lengths
-    bend = r.normal(0, .25, n)
+    bend = r.normal(0, .55, n)                              # wind-cut drifts curve like dunes, never ruler-straight
     m = n // 2
     mx = r.uniform(x_range[0], x_range[1], m); my = r.uniform(*y_range, m); mr = r.uniform(1.2, 3.5, m) * scale; mh = r.uniform(.02, .06, m) * scale
 
@@ -427,11 +527,21 @@ class Surf:
                 Yf = s['Y'] - .9 * u
                 k = math.sin(math.pi * min(1., u / .6)) ** .7
                 m = 10
-            xs = s['x'] + rr.uniform(0, s['L'], m)
-            ys = Yf + rr.normal(0, .06, m) + (u * .25 * rr.random(m) if s['kind'] == 'wash' else 0)
-            ln = rr.uniform(.15, .55, m) * (1 + .5 * (s['kind'] == 'break'))
+            if s['kind'] == 'break':
+                # a breaking crest is not a bar: clusters of short dabs strung along a wavering line, the biggest
+                # where the lip curls over, thinning out toward the ends
+                m = 26
+                xs = s['x'] + s['L'] * rr.beta(1.6, 1.6, m)
+                wav = .10 * np.sin((xs - s['x']) / s['L'] * math.pi * rr.uniform(1.5, 3.0) + rr.uniform(0, 6))
+                ys = Yf + wav + rr.normal(0, .07, m) - .12 * rr.random(m) ** 2
+                ln = rr.uniform(.04, .22, m) * (1.2 - .8 * np.abs((xs - s['x']) / s['L'] - .5) * 2)
+            else:
+                xs = s['x'] + rr.uniform(0, s['L'], m)
+                ys = Yf + rr.normal(0, .06, m) + u * .25 * rr.random(m)
+                ln = rr.uniform(.15, .55, m)
             for x, y, l in zip(xs, ys, ln):
-                Q = np.array([[x - l / 2, y, 0.], [x, y + rr.normal(0, .02), 0.], [x + l / 2, y + rr.normal(0, .03), 0.]])
+                bow = rr.uniform(.005, .03) if s['kind'] == 'break' else rr.normal(0, .02)
+                Q = np.array([[x - l / 2, y + rr.normal(0, .015), 0.], [x, y - bow, 0.], [x + l / 2, y + rr.normal(0, .03), 0.]])
                 q, z = cam.project(Q)
                 if (z < .5).any(): continue
                 if not (-50 < q[1, 0] < cam.w + 50 and 0 < q[1, 1] < cam.h): continue
@@ -500,6 +610,9 @@ class ShoreShot:
     def after_rocks(self, cam, R):
         return R
 
+    def after_bank(self, cam, img):
+        return img
+
     def setup(self):
         cv2.setNumThreads(2)
         self.cam = cam = self.camera()
@@ -521,6 +634,7 @@ class ShoreShot:
             R = self.after_rocks(cam, R)
             img = comp.over(img, R)
             img = bank(cam, self.rocks(), img, g, rock_a=R[..., 3], seed=sd_ + 5)
+            img = self.after_bank(cam, img)
             seam = info['ok'].astype(f32) * (1 - gm) * (1 - R[..., 3])
             return np.dstack([img, R[..., 3], seam])
         P = cached(f'rs_{k}_plate_{V}.npy', plate)
@@ -615,6 +729,32 @@ class ShoreShot:
 
     def actors(self, f):
         return self.actors_raw(f)
+
+
+def mouth(img, nest, w, h, seed=7):
+    """the crevice's dark mouth painted onto the plate down to the snow it opens on (after the drifts were banked
+    against the rocks): a ragged arch, deepest inside, its sill a soft lip of snow.  nest = the floor of the mouth
+    on screen; w, h its width and height in px"""
+    x, y = nest
+    c = Cel(img.shape[1], img.shape[0], 0, 0, ss=2)
+    def arch(sc, dy):
+        P = [(x - w / 2 * sc, y + dy), (x - w * .42 * sc, y - h * .45 * sc), (x - w * .12 * sc, y - h * sc), (x + w * .1 * sc, y - h * .92 * sc),
+             (x + w * .38 * sc, y - h * .5 * sc), (x + w / 2 * sc, y + dy)]
+        return jagged(P, seed + int(sc * 10), amp=.06, levels=3)
+    c.fill(arch(1.0, 4), '#22203e', .95)
+    c.fill(arch(.8, 2), '#1a1836', 1.)
+    c.fill(arch(.55, 0), '#110f26', 1.)
+    L = c.rgba()
+    img = img * (1 - L[..., 3:4]) + L[..., :3]
+    # the sill: snow drifted into the mouth, lit on its top edge
+    cv = Canvas(img=img, h=img.shape[0], w=img.shape[1])
+    r = np.random.default_rng(seed)
+    n = 16
+    X = x + r.uniform(-w * .5, w * .5, n); Y = y + 6 + r.normal(0, 3, n)
+    X = x + r.uniform(-w * .42, w * .42, n)
+    cv.strokes(arcs(X, Y - 4, r.normal(0, .1, n), r.uniform(.12, .25, n) * w, r.normal(0, .3, n)), r.uniform(.025, .05, n) * w,
+               jit_color(np.tile(rgb(snow.PAL[2]), (n, 1)), r), op=r.uniform(.5, .8, n), seed=seed + 3, shape='round')
+    return cv.img
 
 
 def crevice_dark(cam, R, at=None, w=CREVICE_W, h=CREVICE_H, seed=3):

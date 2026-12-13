@@ -39,7 +39,7 @@ def _marks():
 class Shot(shore.ShoreShot):
     n = 192
     key = KEY
-    VER = 'v3'
+    VER = 'v5'
     SEED = 20
     EYE, FOCAL, CX, CY = EYE, FOCAL, CX, CY
     CAST = ('otter',)
@@ -66,6 +66,9 @@ class Shot(shore.ShoreShot):
                     p = a.get('points', {}).get(side)
                     if p is None: continue
                     if any(abs(p[0] - q[0]) < 10 and q[3] == side for q in seen): continue
-                    q = (float(p[0]), float(p[1]), f, side, -1)
+                    # the two feet are a hand's width apart across the line of the walk: the near (left) foot
+                    # prints a little lower on screen, the far one a little higher
+                    dy = (.022 if side == 'footL' else -.018) * float(self.M['scale'])
+                    q = (float(p[0]), float(p[1]) + dy, f, side, -1)
                     seen.append(q); out.append(q)
         return out
