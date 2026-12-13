@@ -670,13 +670,22 @@ def act_s9(f, M):
     if eyes_on:
         # the scarf slid off the gull's neck: draped over the head, across the eyes, the ends hanging down
         hd = np.asarray(P['head'], float); Rh = O.head_frame(P)
-        Hp = lambda q: V.p(hd + Rh @ np.asarray(q, float))[:2]
+        Hq = lambda q: V.p(hd + Rh @ np.asarray(q, float))
         sl = seg(d, ofs, ofs + 4)
         up_ = seg(d, ofe - 4, ofe)
-        yy = 3.0 + 7.0 * (1 - sl) + 6.0 * up_
-        path = np.array([Hp([2, yy - 10, -16]) + [0, 30 * (1 - sl)], Hp([7, yy, -13]), Hp([12, yy + 1.5, -4]), Hp([12.5, yy + 1.5, 4]),
-                         Hp([7, yy, 13]), Hp([3, yy - 12, 16]), Hp([3, yy - 26, 17])])
-        fn = SC.band_fn(spl(path, n=6), SC.WIDTH_REL * H_otter(M) * 1.1, env, seed=9 + d // 2, twist=lambda u: .2 * math.sin(u * 5 + 1), fringe=(True, True))
+        yy = 3.2 + 7.0 * (1 - sl) + 6.0 * up_
+        sw = 1.6 * math.sin(d / 4.0)      # the hanging end sways a little while it laughs
+        ring = [[-2.0 + sw, yy - 36, -17.6], [-.5 + .5 * sw, yy - 24, -17.0], [1.2, yy - 11, -16.2], [3.0, yy, -14.5], [9.5, yy + .8, -10.5], [13.8, yy + 1.2, -4.0], [14.2, yy + 1.2, 3.0],
+                [10.5, yy + .8, 10.0], [3.0, yy, 14.5], [1.0, yy - 12, 16.0], [0.0, yy - 25, 16.8]]
+        Q = np.array([Hq(q) for q in ring])
+        zc = V.p(hd)[2]
+        vis = Q[:, 2] >= zc - 2.0 * k
+        # keep the run of the band that is in front of the head (the far side goes round behind it)
+        idx = np.where(vis)[0]
+        path = Q[idx[0]:idx[-1] + 1, :2] if len(idx) > 1 else Q[4:6, :2]
+        cut = (idx[0] > 0 if len(idx) > 1 else True, idx[-1] < len(ring) - 1 if len(idx) > 1 else True)
+        fn = SC.band_fn(spl(path, n=6), SC.WIDTH_REL * H_otter(M) * .85, env, seed=9 + d // 2, twist=lambda u: .15 * math.sin(u * 4 + 1),
+                        fringe=(not cut[0], not cut[1]))
         extra.append(('front', fn))
     return Perf(x, G, k, yaw, P, tilt=.08, props=extra, points=pts, env=env)
 
