@@ -25,7 +25,7 @@ AT = np.array(GL.AT_LK, float)
 AZ = -102.0                           # which side of the gallery we lean over (the island's south shoulders below)
 FOCAL = 640.
 D_OUT, D_TAN, ROLL = .32, .12, -.76
-VER = 'v11'
+VER = 'v14'
 _a = math.radians(AZ)
 OUT = np.array([math.cos(_a), math.sin(_a), 0.]); TAN = np.array([-math.sin(_a), math.cos(_a), 0.])
 
@@ -40,9 +40,10 @@ def make_cam():
 
 
 CAM = make_cam()
-# the sun behind the tower (a little to our left): we look down the tower's shaded side, its rim lit, and its long
-# shadow runs out from the foot under us, over the rock and the water -- the gull falls into it
-SUN = SS.sun_dir(AZ + 205., world.SUN[KEY]['alt'])
+# the same afternoon sun as the gallery shots s10-s13 (world azimuth ~68 deg: their camera yaw + sun_off), so it is
+# behind the tower from here: we look down the tower's shaded side, and its long shadow runs out from the foot under
+# us, over the rock and the water -- the gull falls into it
+SUN = SS.sun_dir(68., world.SUN[KEY]['alt'])
 TP = G.TPAL['day']
 
 
@@ -295,7 +296,7 @@ def _shadow_on_ground(cam, zg):
 # the sea wind, as world direction (the water's crests lie across it); in the gallery shots it blows screen right->left
 WIND_W = np.array([math.cos(math.radians(AZ + 150.)), math.sin(math.radians(AZ + 150.))])
 CREST_W = np.array([-WIND_W[1], WIND_W[0]])
-SEA = dict(deep='#30567e', mid='#3e6a92', lit='#6d94b4', trough='#284870', shallow='#4e8c9c', shallow_hi='#7ab4b8',
+SEA = dict(deep='#3a6288', mid='#4a78a0', lit='#7aa0c0', trough='#30527a', shallow='#4e8c9c', shallow_hi='#7ab4b8',
            haze='#a8c0d8', foam='#f0f6ff')
 
 
@@ -323,7 +324,7 @@ def _sea_top(cam, land):
     dm = dpx / np.maximum(pxm, 1.)
     wob = fbm(h, w, (90, 30), (1, .5), 163)
     sh = np.clip(1 - (dm + 1.2 * wob) / 5.5, 0, 1) ** 1.5
-    base = mix(base, rgb(SEA['shallow']), (.75 * sh)[..., None])
+    base = mix(base, rgb(SEA['shallow']), (.6 * sh)[..., None])
     base = mix(base, rgb(SEA['shallow_hi']), (.35 * np.clip(1 - dm / 1.6, 0, 1) ** 2)[..., None])
     r = np.random.default_rng(165)
     cv = Canvas(h, w, img=base.astype(f32))
@@ -422,7 +423,7 @@ def _roof(cam):
     for k, sg in enumerate((-1, 1)):
         Q = np.array([[-Lx / 2 - ov, 0, Hr], [Lx / 2 + ov, 0, Hr], [Lx / 2 + ov, sg * (Dy / 2 + ov), Hw - .15], [-Lx / 2 - ov, sg * (Dy / 2 + ov), Hw - .15]])
         n = np.array([0, sg * (Hr - Hw + .15), Dy / 2 + ov]); n /= np.linalg.norm(n)
-        v = np.clip(.28 + .42 * max(0., n @ Ls) * 1.4, 0, .72)
+        v = np.clip(.22 + .55 * max(0., n @ Ls) * 1.6, 0, .78)
         c = ramp(np.array([v * .999]), [(i / (len(rp) - 1), cc) for i, cc in enumerate(rp)])[0]
         xy, _ = cam.project(A + Q)
         q = np.round(xy * 8).astype(np.int32)
@@ -440,20 +441,29 @@ def _roof(cam):
     # courses of slate along the ridge: strokes in the slope's direction of the ridge
     ridge = cam.project(A + np.array([[-1., 0, Hr], [1., 0, Hr]]))[0]
     ra = math.atan2(ridge[1, 1] - ridge[0, 1], ridge[1, 0] - ridge[0, 0])
-    g = repaint(gcol, (6, 3, 1.5), seed=175, angle=np.full((H, W), ra, f32), lab=lab, mask=(ga > .5).astype(f32),
-                thr=(0, .01, .015), density=1.0, aspect=3.0, jit=(.006, .02, .02), op=.7, dry=.3, curve=.1, bristle=.05)
-    g = mottle(g, .05, 177, .01, scales=(40, 14, 5))
-    g = mix(g, rgb(SS.RPAL['day']['lichen']), (.18 * np.clip(fbm(H, W, (30, 10), (1, .5), 179), 0, 1))[..., None])
+    g = repaint(gcol, (5, 2.5), seed=175, angle=np.full((H, W), ra, f32), lab=lab, mask=(ga > .5).astype(f32),
+                thr=(0, .02), density=1.0, aspect=2.0, jit=(.006, .02, .02), op=.7, dry=.3, curve=.1, bristle=.05)
+    g = mottle(g, .02, 177, .004, scales=(40, 14, 5))
     col = np.where((ga > .02)[..., None], g, gcol)
     # eaves and verges: a warm-dark painted edge, so the roof reads as a thing and not a tint
     for sg in (-1, 1):
         Q = np.array([[-Lx / 2 - ov, 0, Hr], [-Lx / 2 - ov, sg * (Dy / 2 + ov), Hw - .15], [Lx / 2 + ov, sg * (Dy / 2 + ov), Hw - .15], [Lx / 2 + ov, 0, Hr]])
         xy, _ = cam.project(A + Q)
-        cv2.polylines(col, [np.round(xy * 8).astype(np.int32)], False, tuple(float(x) for x in rgb('#34304a')), 2, cv2.LINE_AA, 3)
+        cv2.polylines(col, [np.round(xy * 8).astype(np.int32)], False, tuple(float(x) for x in rgb('#34304a')), 3, cv2.LINE_AA, 3)
     # the ridge: one dark line, a little broken
     p0, p1 = cam.project(A + np.array([[-Lx / 2 - ov, 0, Hr], [Lx / 2 + ov, 0, Hr]]))[0]
     cv2.line(col, tuple(np.round(p0 * 8).astype(int)), tuple(np.round(p1 * 8).astype(int)), tuple(float(x) for x in rgb(TP['roof'][0])), 2, cv2.LINE_AA, 3)
-    return np.dstack([col * ga[..., None], ga]).astype(f32)
+    # the cottage's own shadow on the plateau, thrown away from the sun (it fills the cast-shadow channel)
+    sh = np.zeros((H, W), np.uint8)
+    Lsn = SUN / np.linalg.norm(SUN)
+    box = np.array([[u, v, w] for u in (-Lx / 2, Lx / 2) for v in (-Dy / 2, Dy / 2) for w in (0., Hw, Hr)]) + A
+    gz = AT[2]
+    G_ = box - Lsn[None] * ((box[:, 2] - gz) / Lsn[2])[:, None]
+    pts = np.vstack([cam.project(np.c_[box[:, :2], np.full(len(box), gz)])[0], cam.project(G_)[0]])
+    hull = cv2.convexHull(np.round(pts * 8).astype(np.int32))
+    cv2.fillPoly(sh, [hull], 255, cv2.LINE_AA, 3)
+    shf = cv2.GaussianBlur(sh.astype(f32) / 255., (0, 0), 2.0) * (1 - ga)
+    return np.dstack([col * ga[..., None], ga]).astype(f32), shf.astype(f32)
 
 
 def _haze(img, amt):
@@ -485,10 +495,10 @@ class Shot:
             Li, info = island.paint_rocks(cam, rocks, SS.RPAL['day'], light=light, seed=3, wet=.35, sizes=(16, 8, 4), dabs=.4)
             Li = _soften_rocks(Li)
             Li = _grass(cam, Li)
-            Lr = _roof(cam)
+            Lr, rsh = _roof(cam)
             Li = GL.over4(Lr, Li)
             S1 = _surf(Li, 155); S2 = _surf(Li, 255)
-            sh = _shadow_on_ground(cam, AT[2])
+            sh = np.maximum(_shadow_on_ground(cam, AT[2]), rsh)
             shs = _shadow_on_ground(cam, 0.)
             Lt, _ = _tower_layer(cam)
             return np.dstack([Lt, S1, S2, sh, shs])
@@ -514,7 +524,7 @@ class Shot:
         img = comp.over(img, rocks)
         sh = self.shadow[..., None] * rocks[..., 3:4]
         img = img * (1 - .85 * sh) + img * rgb('#545494') * .85 * sh * 1.1
-        img = _haze(img, .10)
+        img = _haze(img, .23)
         img = comp.over(img, self.tower)
         import gullact
         img = gullact.draw(img, KEY, f, self.M)
