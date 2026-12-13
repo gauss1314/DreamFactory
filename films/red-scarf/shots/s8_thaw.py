@@ -27,7 +27,8 @@ DRIP_X = .655                        # the icicle that drips, over the right-han
 ICE_Y = OUT_Y - .018                 # icicles hang from the lintel's front edge
 TIP_Z = LINTEL_Z - .255
 GRAV = 9.81
-VER = 'v5'
+MOUND = .055                         # the lump of clear ice the drips have built on the sill under the icicle
+VER = 'v7'
 
 
 def _px(p):
@@ -95,7 +96,7 @@ def _outside(seed=81):
     tg = (e[2] - zg) / down
     gx, gy = e[0] + tg * d[..., 0], e[1] + tg * d[..., 1]
     Dg = tg * hor
-    edge = 13. + 3. * np.sin(az * 5 + 1.) + 2. * np.sin(az * 11 + .3)
+    edge = 13. + 3. * np.sin(az * 5 + 1.) + 2. * np.sin(az * 11 + .3) + .9 * np.sin(az * 41 + 2.) + .5 * np.sin(az * 97 + .4)
     sea_el = -math.atan2(e[2] + 3.5, 400.)              # the horizon dips under the eye a hair
     T1 = fbm(512, 512, (60, 22, 8), (1, .5, .25), seed); T2 = fbm(512, 512, (24, 9, 4), (1, .5, .3), seed + 1)
     T3 = fbm(512, 512, (120, 40), (1, .4), seed + 2)
@@ -106,16 +107,16 @@ def _outside(seed=81):
     is_g = (d[..., 2] < 0) & (Dg < edge)
     is_sea = ~is_g & (el < sea_el)
     # bare ground: winter grass and heather, grey rocks breaking through, darker wet earth in the hollows
-    rk = smooth(.48, .68, rock + .25 * fine)
-    grass = ramp(np.clip(.5 + .25 * big + .15 * fine, 0, 1), [(0, '#625c56'), (.5, '#7e7666'), (1, '#9a8e76')])   # winter straw, not green
-    stone = ramp(np.clip(.5 + .3 * fine, 0, 1), [(0, '#5a5668'), (.6, '#7a7688'), (1, '#9894a4')])
+    rk = smooth(.55, .70, rock + .12 * fine)
+    grass = ramp(np.clip(.5 + .3 * big + .05 * fine, 0, 1), [(0, '#625c56'), (.5, '#7e7666'), (1, '#9a8e76')])   # winter straw, not green
+    stone = ramp(np.clip(.5 + .3 * rock, 0, 1), [(0, '#5a5668'), (.6, '#7a7688'), (1, '#9894a4')])
     bare = grass * (1 - rk[..., None]) + stone * rk[..., None]
     wet = smooth(.4, .9, -big) * (1 - rk) * .5
     bare = bare * (1 - wet[..., None]) + rgb('#544a50') * wet[..., None]
     # snowy: soft drifts, lit tops faintly rose, hollows blue; the boulder tops stay dark where they break through
-    sh = np.clip(.5 + .35 * fine + .2 * big, 0, 1)
+    sh = np.clip(.55 + .12 * fine + .3 * big, 0, 1)
     snow = ramp(sh, [(0, '#9aa4cc'), (.45, '#c4cae6'), (.8, '#e2e4f4'), (1, '#eee8f0')])
-    poke = smooth(.85, .95, rock + .2 * fine)
+    poke = smooth(.88, .98, rock + .08 * fine)
     snowy = snow * (1 - poke[..., None]) + stone * poke[..., None] * .85
     # fade both to the far shore: paler, cooler, flatter
     far = np.clip((Dg - 3.) / 10., 0, 1)[..., None]
@@ -125,10 +126,10 @@ def _outside(seed=81):
     # the sea: long horizontal strokes, paler toward the horizon
     ts = (e[2] + 3.5) / down
     sx, sy = e[0] + ts * d[..., 0], e[1] + ts * d[..., 1]
-    sw = _sample(T2, sx * 2.0, sy * 9.0)
+    sw = _sample(T3, sx * .6, sy * 6.0)
     seaq = np.clip((sea_el - el) / .10, 0, 1)
-    sea = ramp(seaq, [(0, '#aab6cc'), (.3, '#7c90ae'), (1, '#5e7498')]) * (1 + .05 * sw[..., None])
-    sea = sea + (smooth(.9, 1.3, sw) * (1 - seaq) * .25)[..., None] * rgb('#e8eef8')
+    sea = ramp(seaq, [(0, '#aab6cc'), (.3, '#7c90ae'), (1, '#5e7498')]) * (1 + .04 * sw[..., None])
+    sea = sea + (smooth(1.1, 1.5, sw) * (1 - seaq) * .22)[..., None] * rgb('#e8eef8')
     # sky: cold white low, pale blue up
     sky = ramp(np.clip((el - sea_el) / .45, 0, 1), [(0, '#e6eaf2'), (.3, '#c8d2e6'), (1, '#98aacc')])
     snowy = np.where(is_g[..., None], snowy, np.where(is_sea[..., None], sea, sky))
@@ -142,10 +143,12 @@ def _outside(seed=81):
     ang = np.where(is_g, .25 * fine + .1, .0).astype(f32)
     lab = (is_g * 1 + is_sea * 2).astype(np.int32)
     msk = (is_g | is_sea).astype(f32)
-    kw = dict(sizes=(12, 6), seed=seed + 5, angle=ang, lab=lab, mask=msk, thr=(0, .014), jit=(.006, .02, .022),
-              op=.85, dry=.15, aspect=2.6, curve=.4, bristle=.06)
-    snowy = repaint(np.clip(snowy, 0, 1).astype(f32), **kw)
-    bare = repaint(np.clip(bare, 0, 1).astype(f32), **kw)
+    kg = dict(sizes=(14, 7), seed=seed + 5, angle=ang, lab=lab, mask=is_g.astype(f32), thr=(0, .018), jit=(.004, .012, .016),
+              op=.85, dry=.15, aspect=3.2, curve=.5, bristle=.06)
+    ks = dict(sizes=(9, 4), seed=seed + 6, angle=ang, lab=lab, mask=is_sea.astype(f32), thr=(0, .012), jit=(.003, .008, .01),
+              op=.8, dry=.2, aspect=9., curve=.15, bristle=.05)
+    snowy = repaint(repaint(np.clip(snowy, 0, 1).astype(f32), **kg), **ks)
+    bare = repaint(repaint(np.clip(bare, 0, 1).astype(f32), **kg), **ks)
     mo = (1 + .025 * fbm(H, W, (90, 30), (1, .5), seed + 9, aspect=2.5))[..., None]
     snowy = np.where(is_g[..., None] | is_sea[..., None], snowy, snowy * mo)
     bare = np.where(is_g[..., None] | is_sea[..., None], bare, bare * mo)
@@ -166,7 +169,7 @@ class Shot:
     #   sill (at the first drip, on the snow; later lower, on the bare stone); light: the cold daylight through the
     #   glass; daylight(f) 0..1 and cover(f) 0..1 are the days' light and the snow left, for anything that follows them.
     M = dict(window=_px(((CT.WIN[0] + CT.WIN[1]) / 2, CT.GLASS_Y, (CT.WIN[2] + CT.WIN[3]) / 2)),
-             icicle_tip=_px((DRIP_X, ICE_Y, TIP_Z)), sill_hit=_px((DRIP_X, ICE_Y, SILL_Z + float(drift_h(DRIP_X, 1.)))),
+             icicle_tip=_px((DRIP_X, ICE_Y, TIP_Z)), sill_hit=_px((DRIP_X, ICE_Y, SILL_Z + max(MOUND, float(drift_h(DRIP_X, 1.))))),
              light=dict(dir=(-.3, .95), color='#c8d2e6', amt=.7), wind=(0., 0., 0.),
              daylight=daylight, cover=cover)
 
@@ -198,8 +201,9 @@ class Shot:
             for (cx, cy) in ((x, y), (x + w, y), (x, y + h), (x + w, y + h)):
                 dd = np.hypot(xx - cx, (yy - cy) * (.8 if cy == y + h else 1.))
                 cd = np.where(k, np.minimum(cd, dd), cd)
-        fe = fbm(H, W, (14, 6, 2.5), (1, .7, .5), 88)
-        self.frost_f = (cd / 130. - .18 * fe).astype(f32)
+        fe = fbm(H, W, (9, 4, 2), (1, .8, .6), 88)
+        fa = fbm(H, W, (40,), (1,), 89)
+        self.frost_f = (cd / 150. - .10 * fe - .08 * fa).astype(f32)
         self.icicles = self.ice_set()
 
     # ---------------------------------------------------------------- plates
@@ -210,10 +214,17 @@ class Shot:
         amb = CT.stepped(S.lights('amb'), S.tx)
         win = CT.stepped(S.lights('window', keep=.5) * 2.3, S.tx)
         rev = (S.mat == CT.M_REVEAL)
-        win = np.where(rev, np.minimum(win, .62) * (.85 + .15 * S.tx * 20), win)    # the white reveal, not blown
+        win = np.where(rev, np.minimum(win, .62) * (.93 + .07 * S.tx * 6), win)    # the white reveal, not blown
         day = A * (amb[..., None] * rgb('#8e8ca4') * .95 + win[..., None] * rgb('#c8d2e6') * 1.25)
         dim = A * (amb[..., None] * rgb('#3e3c5c') * .95 + win[..., None] * rgb('#66729e') * .85)
-        Ls = amb * .3 + win * .5
+        # the bright reveal and sill throw a cold bounce back onto the wall round the opening, falling off with distance
+        opening = np.isin(S.mat, (CT.M_REVEAL, CT.M_SILL, CT.M_GLASS, CT.M_FRAME)).astype(np.uint8)
+        dist = cv2.distanceTransform(1 - opening, cv2.DIST_L2, 5).astype(f32)
+        wall = np.isin(S.mat, (CT.M_BOARD, CT.M_STONE, CT.M_MORTAR, CT.M_SHELF, CT.M_JAR)).astype(f32)
+        bounce = CT.stepped(np.exp(-dist / 420.) * wall * .55, S.tx)
+        day = day + A * bounce[..., None] * rgb('#c4cce4') * .9
+        dim = dim + A * bounce[..., None] * rgb('#5a6290') * .35
+        Ls = amb * .3 + win * .5 + bounce * .5
         day = CT._finish_plate(day, Ls * 1.6, .22)
         dim = CT._finish_plate(dim, Ls * .7, .35)
         # a cold daylit room: the colours sit back in the bright air
@@ -295,6 +306,14 @@ class Shot:
             cel.fill(spl(np.vstack([top, frt]), closed=True), L('#c8cce8'))
             crest = _pj(np.c_[xs, np.full(30, yb + .03), SILL_Z + hh * .92])
             cel.line(crest[hh > .004], 2.4, L('#eef0fa'), taper=(.2, .2), seed=5, alpha=.8)
+        # the ice lump under the dripping icicle: low, lopsided, clear (the view shows through it), a bright rim on top
+        a = np.linspace(0, math.pi, 17)
+        bump = 1 + .07 * np.sin(a * 2 + .5)
+        mx = DRIP_X + .006 + .05 * np.cos(a) * (1 + .25 * (np.cos(a) > 0)); mz = SILL_Z + MOUND * np.sin(a) ** .6 * bump
+        dome = _pj(np.c_[mx, np.full(17, ICE_Y), mz])
+        cel.fill(spl(dome, closed=True), L('#b4c4e4'), .55)
+        cel.fill(spl(_pj(np.c_[mx[5:14] * .9 + DRIP_X * .1, np.full(9, ICE_Y), SILL_Z + (mz[5:14] - SILL_Z) * .45]), closed=True), L('#7e90bc'), .3)
+        cel.line(_pj(np.c_[mx[3:-3], np.full(11, ICE_Y), mz[3:-3] - .003]), 2.0, L('#f4f8ff', 1.1), taper=(.4, .4), seed=9, alpha=.85)
         # icicles
         for (x, Ln, wd, sd) in self.icicles:
             self.icicle(cel, x, Ln, wd, sd, L, c)
@@ -323,7 +342,7 @@ class Shot:
         """one drop: swells at the tip, lets go, falls under gravity and strikes the sill at td (a crown of spray,
         then a wet ring that fades)"""
         t = f / FPS
-        zh = SILL_Z + float(drift_h(DRIP_X, cover(int(round(td * FPS)))))
+        zh = SILL_Z + max(MOUND, float(drift_h(DRIP_X, cover(int(round(td * FPS))))))
         fall = math.sqrt(2 * (TIP_Z - zh) / GRAV)
         t0 = td - fall
         rmax = .0065
@@ -338,12 +357,12 @@ class Shot:
             z = TIP_Z - .5 * GRAV * tau * tau
             vz = GRAV * tau
             p = np.array(_px((DRIP_X, ICE_Y, z)))
-            st = max(1., vz / FPS * sc * .6)              # a smear of one frame's travel at speed
+            st = max(1., vz / FPS * sc * .22)              # a smear of one frame's travel at speed
             self.bead(cel, p, rmax * sc * .9, rmax * sc * .9 + st * .5, L, up=st)
         elif td <= t < td + .9:
             u = t - td
             hit = np.array(_px((DRIP_X, ICE_Y, zh)))
-            r_ring = (6 + 40 * u ** .6) * sc / 900
+            r_ring = (4 + 22 * u ** .6) * sc / 900
             if u < .17:
                 # crown: a few beads thrown up and out, on parabolas
                 rr = np.random.default_rng(int(td * 10))
@@ -355,7 +374,7 @@ class Shot:
                     cel.fill(np.array([[q[0] + 1.8 * math.cos(v), q[1] + 1.8 * math.sin(v)] for v in np.linspace(0, 6.3, 7)]), L('#e8f0ff'), .85 * (1 - u / .17))
             ang = np.linspace(0, 2 * math.pi, 26)
             e = np.c_[hit[0] + r_ring * np.cos(ang), hit[1] + r_ring * .28 * np.sin(ang)]
-            on_snow = zh > SILL_Z + .003
+            on_snow = zh > SILL_Z + MOUND + .002
             cel.line(np.vstack([e, e[:1]]), 1.4, L('#7a84b0' if on_snow else '#e0e8f6'), taper=(.1, .1), seed=int(td), alpha=.6 * (1 - u / .9), closed=True)
             # the dark of the wet spot
             cel.fill(np.c_[hit[0] + r_ring * .6 * np.cos(ang), hit[1] + r_ring * .18 * np.sin(ang)], L('#4e4866'), .35 * (1 - u / .9))
@@ -374,8 +393,9 @@ class Shot:
         k = max(0., 1 - t / 4.2) ** 1.2
         if k <= 0: return
         x0, y0, x1, y1 = self.gbox
-        m = smooth(k, k - .35, self.frost_f[y0:y1, x0:x1]) * self.g_roi
-        m = (m * .55)[..., None]
+        r = .55 * k
+        m = smooth(r, r - .18, self.frost_f[y0:y1, x0:x1]) * self.g_roi
+        m = (m * .6)[..., None]
         col = rgb('#e2eaf8') * (.55 + .45 * b)
         roi[:] = roi * (1 - m) + col * m
 

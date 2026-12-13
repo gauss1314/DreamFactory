@@ -63,7 +63,7 @@ ALB = {M_FLOOR: '#8a6248', M_STONE: '#8a7c80', M_MORTAR: '#5e5262', M_BOARD: '#8
 CAMS = {
     's6': dict(eye=(0.0, -.60, .42), target=(-.55, 1.30, .50), f=1150),
     's9': dict(eye=(.25, -.10, .48), target=(-.05, 1.95, .62), f=1200),
-    's8': dict(eye=(.15, .75, 1.33), target=(.35, 2.20, 1.24), f=1650),        # the window close, right of centre, the shelf's end at left
+    's8': dict(eye=(.22, 1.10, 1.42), target=(.38, 2.42, 1.27), f=1450),       # the window close, a little from above so the sill outside shows
 }
 
 
@@ -519,13 +519,33 @@ def hangings(cam, mat, img):
         p = on(wall, [u, u + .001], [v, v - .02])
         if p is not None:
             c.line(p, 4, '#3a2a26', taper=(0, 0), seed=1)
-    # rope coil
+    # rope coil.  Far cameras (s6, s9): the old flat coil.  A close camera (s8) sees a real hank of rope: loops
+    # hanging from the peg, each its own thick stroke, the twist of the strands, a binding round the neck.
     u0, v0 = -.05, 1.32
-    for j in range(6):
-        rr = .095 - j * .007
-        t = np.linspace(0, 6.3, 26)
-        p = on('front', u0 + rr * np.cos(t) * .85, v0 - .02 + rr * np.sin(t) * 1.15 - j * .004)
-        if p is not None: c.line(p, 4.2, '#b49a68' if j % 2 else '#98805a', taper=(.02, .02), seed=20 + j, alpha=.95)
+    rw = .011 * float(np.ravel(cam.scale(np.array([[u0, Y1, v0]], float)))[0])
+    if rw <= 7:
+        for j in range(6):
+            rr = .095 - j * .007
+            t = np.linspace(0, 6.3, 26)
+            p = on('front', u0 + rr * np.cos(t) * .85, v0 - .02 + rr * np.sin(t) * 1.15 - j * .004)
+            if p is not None: c.line(p, 4.2, '#b49a68' if j % 2 else '#98805a', taper=(.02, .02), seed=20 + j, alpha=.95)
+    else:
+        pv = v0 + .12
+        t = np.linspace(0, 2 * np.pi, 44)
+        sd = (1 - np.cos(t)) * .5                        # 0 at the peg, 1 at the bottom of the loop
+        for j in range(7):
+            a = .060 + .010 * j + .006 * math.sin(j * 2.1); b = .27 + .02 * math.sin(j * 1.3) + .008 * j
+            du = .012 * math.sin(j * 1.7)
+            # a teardrop: gathered at the peg, round where it hangs
+            p = on("front", u0 + du * sd + a * np.sin(t) * sd ** .55, pv - .005 - b * sd)
+            if p is not None:
+                col = ['#c4a872', '#a88c5c', '#d0b680'][j % 3]
+                c.line(p, rw * 1.05, '#3e2e22', taper=(0, 0), seed=20 + j, alpha=1.)
+                c.line(p, rw * .72, col, taper=(0, 0), seed=30 + j, alpha=1.)
+                c.line(p + [-rw * .12, -rw * .12], rw * .2, '#efdcae', taper=(.2, .2), seed=60 + j, alpha=.6)
+        for k in range(3):   # the binding wrapped round the hank's neck, just under the peg
+            p = on('front', [u0 - .022, u0 + .022], [pv - .045 - k * .016, pv - .05 - k * .016])
+            if p is not None: c.line(p, rw * .8, '#5a4630', taper=(.1, .1), seed=70 + k, alpha=1.)
     peg('front', u0, v0 + .13)
     # a cork net float on a string, two of them
     for (u, v, col) in ((-1.55, 1.15, '#c8783c'), (-1.42, 1.05, '#d8c8a0')):
