@@ -1485,3 +1485,24 @@ if __name__ == '__main__':
             q = cam.project(p)[0]; cv2.circle(img, (int(q[0]), int(q[1])), 8, tuple(int(v * 255) for v in c), -1)
         comp.save(f'{out}/{key}.jpg', img)
         print(key, cam.project(FLAME)[0], cam.project(FILLER)[0], 'otter px', .4 * cam.scale(np.array([0, -.4, 0]))[()])
+
+
+# ------------------------------------------------------------------ a gouache layer over a lit plate (added for Red Scarf)
+def gouache_layer(room, ref, tag, seed=31, sizes=(26, 12), jit=(.006, .016, .02), lo=.86, hi=1.16, amt=.75):
+    """A fixed brush layer for a camera that does not move: the lit plate `ref` (one frame's room, before the lamp
+    and the characters) is painted again in visible strokes that follow the forms and stop at material edges, and
+    what the painting changed is kept as a ratio (H, W, 3), cached as rs_lamproom_gouache_<tag>.  Multiply each
+    frame's room render by it: the light can still move (the beams sweep) and the brushwork stays put.  The glass
+    is left at 1 (the sky has its own painting).  Nothing else in this module calls it."""
+    path = cache_path(f'rs_lamproom_gouache_g2_{tag}.npy')
+    if os.path.exists(path):
+        return np.load(path).astype(f32)
+    g = np.clip(np.asarray(ref, f32), 0, 1)
+    lab = room.mat.astype(np.int32)
+    P = repaint(g, sizes=sizes, seed=seed, angle=None, lab=lab, thr=(0, .012), jit=jit, op=.9, dry=.18,
+                aspect=4.0, curve=.3, bristle=.06)
+    r = 1 + (np.clip((P + .03) / (g + .03), lo, hi) - 1) * amt
+    gl = room.glass if room.glass.ndim == 3 else room.glass[..., None]
+    r = r * (1 - gl) + gl
+    np.save(path, r.astype(np.float16))
+    return r.astype(f32)

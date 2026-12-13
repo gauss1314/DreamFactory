@@ -91,13 +91,16 @@ class Shot:
         q = _CAM.project(np.array(ring(0.) + ring(DRUM[3]), float))[0]
         cv2.fillPoly(dm, [cv2.convexHull(np.round(q).astype(np.int32))], 1.0, cv2.LINE_AA)
         self.drum_m = cv2.GaussianBlur(dm, (0, 0), 1.0)
+        # one gouache pass over the lit room (frame 0, before the lamp and the characters), kept as a fixed brush layer
+        Lt0 = self.room.light(lamp=flicker(0), rot=world.lens_angle(KEY, 0), amb=1.0, moon=.75, moon_col='#8090d0', beams=.55)
+        self.brush = LR.gouache_layer(self.room, self.room.render(Lt0), f'{KEY}_{LR.layout_tag(CK)}', seed=71)
 
     def frame(self, f):
         R = self.room
         fl = flicker(f)
         rot = world.lens_angle(KEY, f)
         Lt = R.light(lamp=fl, rot=rot, amb=1.0, moon=.75, moon_col='#8090d0', beams=.55)
-        img = R.render(Lt)
+        img = R.render(Lt) * self.brush        # the room painted again in gouache: the brushwork stays, the light moves
         self.shadow(img, f, fl)
         R.lamp.draw(img, f, rot=rot, lit=.95 * fl, flame=1.0, glow=fl)
         img = self.air(img, f, fl)

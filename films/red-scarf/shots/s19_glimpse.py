@@ -51,7 +51,7 @@ def _glimpse_path(D=3.0, z=None, ride=.6):
     """the gull, out over the sea (D m from the lamp) at the beam's own height, flying the way the beam turns but
     slower than it (ride x its speed on screen): at 7.5 s it is in the beam's middle, dark against the lit air, the
     beam overtakes it and it is gone.  -> two frame points (glimpse - .5 s, right; glimpse + .5 s, left)"""
-    z = Z_BEAM + .04 if z is None else z
+    z = Z_BEAM + .13 if z is None else z           # just above the axis: the whole shape clears the sill, still in the bright core
     mid = _beam_pt(GL, D, z)
     v = (_beam_pt(GL + .1, D, z) - _beam_pt(GL - .1, D, z)) / .2 * ride
     return [tuple(float(c) for c in np.round(mid - v * .5, 1)), tuple(float(c) for c in np.round(mid + v * .5, 1))]
@@ -134,18 +134,24 @@ class Shot:
         g = (R.mat[::q, ::q] == LR.M_GLASS)
         self.rlen = np.where(g, 1e4, self.rlen)          # through the glass: the beam goes on over the sea
         self.glass_q = g
+        # one gouache pass over the lit room (frame 0, the lamp drawn after it), kept as a fixed brush layer
+        self.brush = LR.gouache_layer(R, R.render(self.lights(0)[2]), f'{KEY}_{LR.layout_tag(CK)}', seed=191)
         r = np.random.default_rng(1919)
         n = 50
         wx, wy = self.M['wick']
         self.motes = np.c_[r.normal(wx - 150, 360, n), r.normal(wy + 20, 220, n), r.choice([.6, .9, 1.3, 1.8, 3.0], n, p=[.34, .3, .2, .1, .06]),
                            r.normal(.05, .12, n), r.normal(-.06, .07, n), r.uniform(0, 6.28, n), r.uniform(.35, 1., n)]
 
-    def frame(self, f):
-        R = self.room
+    def lights(self, f):
         fl = flicker(f)
         rot = world.lens_angle(KEY, f)
-        Lt = R.light(lamp=.85 * fl, rot=rot, amb=.42, amb_col='#262440', moon=.35, moon_col='#7080c0', beams=.45)
+        return fl, rot, self.room.light(lamp=.85 * fl, rot=rot, amb=.42, amb_col='#262440', moon=.35, moon_col='#7080c0', beams=.45)
+
+    def frame(self, f):
+        R = self.room
+        fl, rot, Lt = self.lights(f)
         img = R.render(Lt)
+        img = img * self.brush                 # the room painted again in gouache: the brushwork stays, the light moves
         self.shadow(img, f)
         R.lamp.draw(img, f, rot=rot, lit=.95 * fl, flame=1.0, glow=fl)
         cx, cy = self.M['wick']
