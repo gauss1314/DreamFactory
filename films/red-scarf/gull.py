@@ -614,9 +614,10 @@ def scarf_wrap_piece(P, V, geo, t_wrap=1.0, frm=None):
     return pc
 
 
-def scarf_loose_piece(P, V, geo, wind=(0.0, 0.0), t=0.0):
+def scarf_loose_piece(P, V, geo, wind=(0.0, 0.0), t=0.0, reach=None):
     """the scarf hanging loosely round the neck, the two ends down the breast, lifted by the wind
-    wind: body-space push (f, u) of the ends"""
+    wind: body-space push (f, u) of the ends.  reach: (screen x, y, amount) the long end streams out to (s13: the
+    otter's paw closing on it)"""
     B, Rb, hd = geo['B'], geo['Rb'], geo['hd']
     view_dir = V.M.T @ np.array([0, 0, 1.0])
     nc = geo['neck'] * .45 + (hd + Rb @ [-2.0, -10.0, 0]) * .55
@@ -653,8 +654,17 @@ def scarf_loose_piece(P, V, geo, wind=(0.0, 0.0), t=0.0):
         m1 = kn + d1 * ln * .5 + [0, 0, dz]
         m2 = m1 + d2_ * ln * .5 + [0, 0, dz * .4]
         e = [kn, m1, m2]
+        if reach is not None and j == 0 and reach[2] > 0:
+            # the long end pulled out straight to a screen point (at the knot's depth), a little sag in the middle
+            ks = V.p(kn)
+            tgt = ((np.array([reach[0], reach[1], ks[2]]) - V.o) / V.k) @ V.M
+            a_ = float(np.clip(reach[2], 0, 1))
+            mid = kn * .5 + tgt * .5 + np.array([0, -.08 * np.linalg.norm(tgt - kn), 0]) + [0, fl * 2.0, 0]
+            m1 = m1 * (1 - a_) + (kn * .5 + mid * .5) * a_
+            m2 = m2 * (1 - a_) + tgt * a_
+            e = [kn, m1, mid * a_ + m1 * (1 - a_), m2]
         ends.append(e)
-        prims.append(Sweep(e, [3.0, 3.6, 4.0], O.mat_scarf, fr_b, n=5))
+        prims.append(Sweep(e, list(np.linspace(3.0, 4.0, len(e))), O.mat_scarf, fr_b, n=5))
     prims.append(Ell(kn, (4.2, 4.0, 4.0), None, O.mat_scarf, fr_b))
     pc = Piece('scarf', prims, 'scarf', k=1.4, lifts=4, kz=4.0)
     pc.arcs, pc.ends, pc.R0 = arcs, ends, rr
@@ -673,7 +683,7 @@ def draw(img, view, P, env, seed=0, lw=None, scarf=None, extra=None, adult=False
         if scarf[0] == 'wrap':
             pieces.append(scarf_wrap_piece(P, V, geo, scarf[1]))
         else:
-            pieces.append(scarf_loose_piece(P, V, geo, scarf[1], scarf[2]))
+            pieces.append(scarf_loose_piece(P, V, geo, scarf[1], scarf[2], scarf[3] if len(scarf) > 3 else None))
     for q in pieces:
         for pr in q.prims: pr.bake(V)
         q.zkey = float(np.mean([pr.zc for pr in q.prims]))
