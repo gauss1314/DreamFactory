@@ -42,7 +42,7 @@ PAL_ADULT = dict(body='#f2f0ea', body_sh='#b8b8c8', body_hi='#ffffff',
                  eye='#e8d890')
 SCARF = dict(scarf=O.PAL['scarf'], scarf_sh=O.PAL['scarf_sh'])
 
-STAND_U = 77.0           # model units from the soles to the crown (gull_scale px = STAND_U * k)
+STAND_U = 74.0           # model units from the soles to the crown (gull_scale px = STAND_U * k)
 
 
 def lum3(c):
@@ -85,8 +85,8 @@ class GEnv(O.Env):
 # ------------------------------------------------------------------ pose
 WING = dict(spread=0.0, roll=0.0, sweep=0.0, bend=0.0, twist=0.0, droop=0.0, fan=1.0, mess=0.0)
 STAND = dict(
-    body=(0.0, 28.0, 0.0), pitch=.22, roll=0.0, puff=0.0,          # body centre, front-up tilt, side roll, fluffed up
-    head=(17.0, 62.5, 0.0), hyaw=0.0, hpitch=0.0, hroll=0.0,       # head centre (body space) and its turn
+    body=(0.0, 25.5, 0.0), pitch=.22, roll=0.0, puff=0.0,          # body centre, front-up tilt, side roll, fluffed up
+    head=(17.0, 60.0, 0.0), hyaw=0.0, hpitch=0.0, hroll=0.0,       # head centre (body space) and its turn
     gape=0.0, blink=0.0, squint=0.0, look=(0.0, 0.0), gulp=-1.0,   # gulp: lump on the throat, 0 top .. 1 down
     footL=(3.0, 0.0, -6.5), footR=(3.0, 0.0, 6.5), fyL=0.0, fyR=0.0, tuck=0.0,   # tuck 1: legs folded back in flight
     tail=0.0, tailfan=0.0, snow=0.0, shiver=(0.0, 0.0))
@@ -573,13 +573,19 @@ def scarf_wrap_piece(P, V, geo, t_wrap=1.0, frm=None):
     view_dir = V.M.T @ np.array([0, 0, 1.0])
     loose = 1 - t_wrap
     prims, arcs = [], []
-    th = np.linspace(0, 2 * np.pi * 2.7, 150)
-    fpos = 15.0 - 30.0 * (th / th[-1])          # from the neck down past the belly
-    prof = np.sqrt(np.clip(1 - ((fpos + 2.0) / 31.0) ** 2, .25, 1))
-    rad_u, rad_r = (20.5 + 4 * loose) * prof, (19.5 + 4 * loose) * prof
-    loc = np.stack([fpos + 3.0 * np.cos(th), rad_u * np.cos(th) - 3.0, rad_r * np.sin(th)], 1)
+    # wound round the standing bird like a blanket round a child: turns about the vertical, from the legs to the neck
+    th = np.linspace(0, 2 * np.pi * 1.85, 120)
+    u_ = th / th[-1]
+    hgt = 10.0 + 27.0 * u_                       # body-space height of the band (the body's own up, before pitch)
+    # egg-shaped: full round the belly, gathered in towards the neck, a little in at the legs
+    prof = np.where(u_ < .3, 1 - .9 * (.3 - u_) ** 2, 1 - .62 * (np.clip(u_ - .3, 0, None) / .7) ** 1.6)
+    bulge = 1.0 + .06 * np.sin(th * 2.3 + 1.0) + .04 * np.sin(th * 5.1)
+    ra_f, ra_r = (25.0 + 3 * loose) * prof * bulge, (19.5 + 3 * loose) * prof * bulge
+    ang = th + 2.2
+    loc_c = np.stack([np.full_like(hgt, 2.0), hgt - 28.0, np.zeros_like(hgt)], 1)      # loop centres (body-local)
+    loc = loc_c + np.stack([ra_f * np.cos(ang), 5.5 * np.sin(ang + .4), ra_r * np.sin(ang)], 1)
     pts = bc[None] + loc @ Rb.T
-    nrm = (pts - (bc[None] + (np.c_[fpos, np.zeros_like(fpos) - 3.0, np.zeros_like(fpos)] @ Rb.T)))
+    nrm = (pts - (bc[None] + loc_c @ Rb.T))
     vis = (nrm @ view_dir) > -1.0
     runs, cur = [], []
     for i in range(len(pts)):
@@ -596,10 +602,12 @@ def scarf_wrap_piece(P, V, geo, t_wrap=1.0, frm=None):
             tg = unit(tg) if np.linalg.norm(tg) > 1e-6 else np.array([1., 0, 0])
             out_ = unit(c - bc); out_ = unit(out_ - tg * (out_ @ tg))
             Rm = np.stack([tg, unit(np.cross(out_, tg)), out_], 1)
-            prims.append(Ell(c, (4.4, 6.8, 3.6), Rm, O.mat_scarf, fr_b))
+            prims.append(Ell(c, (4.6, 8.2, 3.4), Rm, O.mat_scarf, fr_b))
     # the hanging end, from the front of the lowest turn
-    e0 = B([12.0, -6.0, 10.0])
-    ends = [[e0, B([13.0, -13.0, 13.0]), B([11.0, -19.0 - 3 * loose, 14.0])]]
+    # the end: from where the last turn finishes, tucked over and hanging down the front-side
+    e0 = pts[-1]
+    out_e = unit(nrm[-1])
+    ends = [[e0, e0 + out_e * 3.0 + Rb @ [3.0, -9.0, 0], e0 + out_e * 4.5 + Rb @ [4.0, -19.0 - 3 * loose, 0]]]
     prims.append(Sweep(ends[0], [4.0, 4.2, 4.6], O.mat_scarf, fr_b, n=4))
     pc = Piece('scarf', prims, 'scarf', k=1.6, lifts=5, kz=4.0)
     pc.arcs, pc.ends, pc.R0 = arcs, ends, 14.0
@@ -679,6 +687,10 @@ def draw(img, view, P, env, seed=0, lw=None, scarf=None, extra=None, adult=False
     if 'scarf' in byn:
         byn['scarf'].zkey = byn['torso'].zkey + 1.0
         if scarf[0] == 'loose': byn['head'].zkey = max(byn['head'].zkey, byn['scarf'].zkey + .5)
+        else:
+            byn['head'].zkey = max(byn['head'].zkey, byn['scarf'].zkey + .5)
+            for nm in ('legL', 'legR'):
+                if nm in byn: byn[nm].zkey = byn['scarf'].zkey - .7
     layers = [(q.zkey, 'piece', q) for q in pieces]
     wings = {}
     for s_ in 'LR':
