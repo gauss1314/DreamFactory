@@ -35,7 +35,7 @@ function sources(dir, exts, skip = () => false) {
 function pictureKey(film, filmDir, vertical) {
   const { music, ...picture } = film;
   const filmCode = sources(filmDir, ['.py'], (rel) => /^sound[^/]*\.py$/.test(rel));
-  const engine = sources(vertical.engineDir, ['.py'], (rel) => rel.startsWith('audio'));
+  const engine = sources(vertical.engineDir, ['.py'], (rel) => rel.startsWith('audio') || /^world\/sound[^/]*\.py$/.test(rel));
   return hash(JSON.stringify([picture, filmCode, engine]));
 }
 

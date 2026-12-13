@@ -861,9 +861,14 @@ N_PANEL = 2
 LENS_ROT0 = .55          # the angle at which the service door faces the s5/s7 camera
 
 
+# The camera keys ('s2', 's5', ...) are The Lighthouse Keeper's shots; lens_rot() runs on that film's clock.
+# Another film turns the lens on its own clock with lens_at(film seconds).
+LK_FILM = os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', '..', '..', 'films', 'lighthouse-keeper', 'film.json')
+
+
 def _film_starts():
     import json
-    with open(os.path.join(os.path.dirname(os.path.abspath(__file__)), 'film.json')) as fh:
+    with open(LK_FILM) as fh:
         film = json.load(fh)
     out, t = {}, 0.0
     for sc in film['scenes']:
@@ -880,6 +885,12 @@ def lens_rot(sid, f):
     import lighthouse
     t = _STARTS[sid] + f / 24.0
     return LENS_ROT0 + 2 * math.pi * t / lighthouse.BEAM_PERIOD
+
+
+def lens_at(t, rot0=LENS_ROT0):
+    """the lens angle at film second t of any film: one turn per beam period"""
+    import lighthouse
+    return rot0 + 2 * math.pi * t / lighthouse.BEAM_PERIOD
 
 
 def _sm(a, b, x):
@@ -1452,7 +1463,7 @@ if __name__ == '__main__':
     from lp import comp
     cols = {0: '#000000', M_FLOOR: '#6a4b3c', M_PLASTER: '#d8d0c4', M_SILL: '#7a5a44', M_MULL: '#3a3040', M_GLASS: '#26305e', M_RING: '#5a4038',
             M_CEIL: '#4a3a3a', M_PLINTH: '#5a5a6a', M_COLUMN: '#4a3226', M_TANK: '#c8963c', M_TRAY: '#8a6130', M_LENS: '#3c4866', M_CROWN: '#c8963c', M_HATCH: '#1c1a30', M_LID: '#6a4b3c', M_RAIL: '#222222'}
-    out = os.path.join(os.path.dirname(__file__), 'qa', 'geo')
+    out = os.path.join(os.path.dirname(LK_FILM), 'qa', 'geo')
     os.makedirs(out, exist_ok=True)
     for key in sys.argv[1:] or ['s2', 's5', 's3']:
         cam = camera(key)

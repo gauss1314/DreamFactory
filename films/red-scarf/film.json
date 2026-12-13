@@ -1,0 +1,297 @@
+{
+  "vertical": "anime",
+  "lang": "zh",
+  "title": "红围巾",
+  "scenes": [
+    {
+      "id": "s1",
+      "type": "s1_dusk",
+      "duration": 11.0,
+      "fadeIn": 1.5,
+      "events": {
+        "lampon": 2.5
+      }
+    },
+    {
+      "id": "s2",
+      "type": "s2_shore",
+      "duration": 8.0,
+      "events": {
+        "cry": 4.5
+      }
+    },
+    {
+      "id": "s3",
+      "type": "s3_crevice",
+      "duration": 6.0,
+      "events": {
+        "hiss": 2.0
+      }
+    },
+    {
+      "id": "s4",
+      "type": "s4_scarf",
+      "duration": 8.0,
+      "events": {
+        "setdown": 0.8,
+        "peck": 2.5,
+        "wrap": 5.5
+      },
+      "contacts": [
+        {
+          "a": "水獭.paw",
+          "b": "海鸥.beak",
+          "from": 2.5,
+          "to": 2.6,
+          "max": 24
+        },
+        {
+          "a": "马灯.base",
+          "b": "礁石.spot",
+          "from": 0.8,
+          "to": 8.0,
+          "max": 14
+        },
+        {
+          "a": "围巾.a",
+          "b": "围巾.b",
+          "from": 5.5,
+          "to": 5.55,
+          "max": 16
+        }
+      ]
+    },
+    {
+      "id": "s5",
+      "type": "s5_door",
+      "duration": 6.0,
+      "events": {
+        "door": 4.5
+      },
+      "contacts": [
+        {
+          "a": "水獭.arms",
+          "b": "海鸥.body",
+          "from": 0.0,
+          "to": 6.0,
+          "max": 30
+        },
+        {
+          "a": "水獭.shoulder",
+          "b": "门.edge",
+          "from": 4.5,
+          "to": 5.0,
+          "max": 20
+        }
+      ]
+    },
+    {
+      "id": "s6",
+      "type": "s6_stove",
+      "duration": 9.0,
+      "events": {
+        "turn": 2.5,
+        "gulp": 6.0
+      },
+      "contacts": [
+        {
+          "a": "水獭.fish",
+          "b": "海鸥.beak",
+          "from": 6.0,
+          "to": 6.1,
+          "max": 16
+        },
+        {
+          "a": "海鸥.seat",
+          "b": "篮子.bed",
+          "from": 0.0,
+          "to": 9.0,
+          "max": 20
+        }
+      ]
+    },
+    {
+      "id": "s7",
+      "type": "s7_lamproom",
+      "duration": 9.0,
+      "events": {
+        "duck": [
+          1.5,
+          5.5
+        ]
+      },
+      "contacts": [
+        {
+          "a": "海鸥.feet",
+          "b": "油桶.top",
+          "from": 0.0,
+          "to": 9.0,
+          "max": 14
+        }
+      ]
+    },
+    {
+      "id": "s8",
+      "type": "s8_thaw",
+      "duration": 6.0,
+      "events": {
+        "drip": [
+          1.0,
+          3.0,
+          5.0
+        ]
+      }
+    },
+    {
+      "id": "s9",
+      "type": "s9_flight",
+      "duration": 9.0,
+      "events": {
+        "flap": 2.0,
+        "jump": 4.0,
+        "land": 6.0
+      },
+      "contacts": [
+        {
+          "a": "海鸥.feet",
+          "b": "木箱.top",
+          "from": 0.0,
+          "to": 4.0,
+          "max": 14
+        },
+        {
+          "a": "海鸥.feet",
+          "b": "水獭.head",
+          "from": 6.0,
+          "to": 9.0,
+          "max": 18
+        }
+      ]
+    },
+    {
+      "id": "s10",
+      "type": "s10_flock",
+      "duration": 8.0,
+      "events": {
+        "flock": 1.0,
+        "call": 3.0
+      },
+      "contacts": [
+        {
+          "a": "海鸥.feet",
+          "b": "栏杆.top",
+          "from": 0.0,
+          "to": 8.0,
+          "max": 14
+        }
+      ]
+    },
+    {
+      "id": "s11",
+      "type": "s11_homecoming",
+      "duration": 5.0,
+      "events": {
+        "horn": 3.0
+      }
+    },
+    {
+      "id": "s12",
+      "type": "s12_wings",
+      "duration": 7.0,
+      "events": {
+        "gust": 4.5
+      },
+      "contacts": [
+        {
+          "a": "海鸥.feet",
+          "b": "栏杆.top",
+          "from": 0.0,
+          "to": 4.5,
+          "max": 14
+        }
+      ]
+    },
+    {
+      "id": "s13",
+      "type": "s13_grab",
+      "duration": 5.0,
+      "events": {
+        "lunge": 0.6,
+        "grab": 1.4
+      },
+      "contacts": [
+        {
+          "a": "水獭.paw",
+          "b": "围巾.end",
+          "from": 1.4,
+          "to": 5.0,
+          "max": 16
+        }
+      ]
+    },
+    {
+      "id": "s14",
+      "type": "s14_fall",
+      "duration": 4.0,
+      "events": {
+        "fall": 0.3
+      }
+    },
+    {
+      "id": "s15",
+      "type": "s15_empty",
+      "duration": 5.0,
+      "events": {
+        "shadow": 3.5
+      }
+    },
+    {
+      "id": "s16",
+      "type": "s16_rise",
+      "duration": 10.0,
+      "events": {
+        "rise": 1.0,
+        "cry": 4.0
+      }
+    },
+    {
+      "id": "s17",
+      "type": "s17_sunset",
+      "duration": 11.0,
+      "events": {
+        "horn": [
+          4.0,
+          4.6
+        ]
+      }
+    },
+    {
+      "id": "s18",
+      "type": "s18_tie",
+      "duration": 8.0,
+      "events": {
+        "wave": 1.0,
+        "tie": 5.0
+      },
+      "contacts": [
+        {
+          "a": "水獭.paw",
+          "b": "围巾.end",
+          "from": 0.0,
+          "to": 5.0,
+          "max": 16
+        }
+      ]
+    },
+    {
+      "id": "s19",
+      "type": "s19_glimpse",
+      "duration": 15.0,
+      "fadeOut": 2.5,
+      "events": {
+        "call": 4.0,
+        "glimpse": 7.5
+      }
+    }
+  ]
+}

@@ -31,6 +31,8 @@ import time
 HERE = os.path.dirname(os.path.abspath(__file__))
 ENGINE = os.path.dirname(HERE)
 sys.path.insert(0, ENGINE)
+# the shared world: otter, lighthouse, island, sea, storm, boat, lamp room (more than one film imports them)
+sys.path.insert(1, os.path.join(ENGINE, 'world'))
 os.environ.setdefault('NUMBA_NUM_THREADS', '1')
 
 import numpy as np  # noqa: E402
