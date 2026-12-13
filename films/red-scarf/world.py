@@ -53,11 +53,12 @@ LENS_PARKED = 1.10
 
 
 def lamp_on(key, f):
-    """0..1: the lamp's light.  s1 comes up over 0.6 s from `lampon`"""
+    """0..1: the lamp's light.  s1 comes up over 0.6 s from `lampon`; it stays lit
+    the rest of that evening and night (s2-s7) and in the last night (s19)"""
     if key == 's1':
         t = f / FPS - ev('s1', 'lampon')
         return float(min(max(t / 0.6, 0.0), 1.0))
-    return 1.0 if key in ('s7', 's19') else 0.0
+    return 1.0 if key in ('s2', 's3', 's4', 's5', 's6', 's7', 's19') else 0.0
 
 
 def lens_angle(key, f):

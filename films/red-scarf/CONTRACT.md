@@ -70,7 +70,7 @@
 
 | 东西 | 设定（数值） | 出现的镜头 | 唯一来源 |
 | --- | --- | --- | --- |
-| 灯塔的光学 | 2 块牛眼、2 道光束、8 秒一圈（`BEAM_PERIOD`）；转角按**本片的全片时间**算：`world.lens_angle(镜头, f)`。灯亮：s1 2.5 秒起、s7、s19 全程；其余镜头灯不亮，白天能看到的透镜停在 `world.LENS_PARKED`，不转 | s1、s7、s19（亮）；s10、s12、s13、s15、s16、s18（白天、灯灭） | 共用 `lighthouse.BEAM_PERIOD`、`lighthouse.beam_az`；本片 `world.lens_angle`、`world.LAMP_ON` |
+| 灯塔的光学 | 2 块牛眼、2 道光束、8 秒一圈（`BEAM_PERIOD`）；转角按**本片的全片时间**算：`world.lens_angle(镜头, f)`。灯亮：s1 2.5 秒起，同一个傍晚和夜里的 s2–s7 一直亮着（塔或光束入画就要画出转动的光束，s6 窗外能看到光束扫过），s19 全程；其余镜头灯不亮，白天能看到的透镜停在 `world.LENS_PARKED`，不转 | s1–s7、s19（亮）；s10、s12、s13、s15、s16、s18（白天、灯灭） | 共用 `lighthouse.BEAM_PERIOD`、`lighthouse.beam_az`；本片 `world.lens_angle`、`world.LAMP_ON` |
 | 灯塔外观 | 白身红带、玻璃灯室、绿铜圆顶、单圈走廊和栏杆（四道横杆，最低的离地 0.26 米）、塔脚小屋。冬天 s1–s5 圆顶、走廊、小屋顶上有雪；s10 以后没有 | s1、s5、s10–s18 | 共用 `lighthouse.paint_tower`（加一个 `snow=` 参数）、`lighthouse.R_RAIL`、`lighthouse.Z_RAIL` |
 | 走廊 | 和《守灯人》s1、s8、s9 同一条：窄走廊、单圈栏杆、四道横杆、石板地面、没有草；从走廊看下去，海面在下方很远（塔高约 24 米） | s10、s12、s13、s15、s16、s18 | 共用 `lighthouse` 的走廊和栏杆定义（塔顶线从《守灯人》s9 提取到共用位置） |
 | 礁石小岛 | 和《守灯人》同一个岛；海岸新场景在岛的南侧，塔脚小屋东边约 20 米；海鸥藏的礁缝在海岸那块最大的礁石脚下 | s1–s5、s11、s14、s16、s17 | 共用 `island.py`；本片的海岸布景 `shore.py` 从它的布局取石头 |
