@@ -16,7 +16,7 @@ import math
 import os
 import numpy as np
 import cv2
-from lp.ink import Cel, spl
+from lp.ink import Cel, spl, resample
 from lp.paint import rgb, mix
 from lp.comp import ease
 import otter as O
@@ -908,12 +908,14 @@ def act_s15(f, M):
     P['mouth'] = .14 * seg(f, sh + 10, sh + 20)
     P['whisk'] = 1.0
     P['wph'] = f * .09                                # the whiskers stir in the wind, on ones
+    P['zo'] = dict(armL=6.0, armR=6.0)               # the paws close over the wad, in front of it
     P = finish(P, 's15', f)
     V = O.View(x, G, k, yaw=yaw, tilt=.05)
     # the scarf: crushed between the paws, one end hanging out and stirring
     a_ = paw_tip(V, P, 'L', -1.0); b_ = paw_tip(V, P, 'R', -1.0)
-    bunch = SC.slung(a_, b_, abs(b_[0] - a_[0]) * 1.4 + 2 * k, 0, sag=.4, t=f / FPS, wind=(-1, 0, .1), seed=15)
-    fn1 = SC.band_fn(bunch, SC.WIDTH_REL * H_otter(M) * 1.15, env, seed=15, twist=lambda u: .6 * math.sin(u * 9.0) + .3, fringe=(False, False))
+    mid = .5 * (a_ + b_) + np.array([0, 1.5 * k])
+    span = max(abs(b_[0] - a_[0]), 8 * k)
+    fn1 = SC.bunch_fn(mid, .62 * span + 3 * k, 6.5 * k, env, seed=15, rot=-.15)
     fn2, tail = scarf_held_fn(b_ + [-2 * k, 3 * k], (-.2, 1.0), 's15', f, M, env, seed=151, droop=.85, flutter=.25, length=.38,
                               twist=lambda u: .3 + .2 * u)
     extra = [('front', fn2), ('front', fn1)]
@@ -981,28 +983,32 @@ def act_s18(f, M):
     P = O.pose()
     br = .4 * math.sin(2 * PI * f / 54.0)
     P = shift(P, du=br, names=('chest', 'neck', 'head'))
-    sh = LK._shoulder(P, 1)
-    # up: a dip to wind up, the paw goes high, then sways side to side over its head
+    # up (the far paw, so it shows beside the head with the scarf flying over it): a dip to wind up, the paw goes high, then sways side to side over its head
     ant = seg(d, 4, 12) * (1 - seg(d, 12, 18))
     up = seg(d, 12, wave + 2) * (1 - seg(d, tie, tie + 12))
     sw = math.sin((d - wave) / 18.0 * 2 * PI) * seg(d, wave, wave + 10) * (1 - seg(d, tie - 12, tie)) if d >= wave else 0.0
-    top = sh + np.array([2.0 + 5.0 * sw, 21.0, -2.0 - 8.0 * sw])
-    P = stretch(P, 4.0 * up)
-    P['shrugR'] = 5.0 * up
-    P['pawR'] = tuple(np.array([12.0, 44.0, 7.0]) * (1 - up) + np.asarray(top) * up + np.array([0, -3.0 * ant, 0]))
-    P['elbR'] = (.2, .3, 1); P['gripR'] = 1.0
-    P['pawL'] = (11.0, 41.0, -8.0)
+    P = stretch(P, 5.0 * up)
+    P = lean(P, -.12 * up)                             # leans back a little to get the paw up high
+    P['footL'] = (2.5, 3.0 + 1.5 * up, -8.5); P['footR'] = (2.5, 3.0 + 1.5 * up, 8.5); P['fpL'] = P['fpR'] = .5 * up   # up on its toes
+    sh = LK._shoulder(P, -1)
+    P['armxL'] = 1.0 + .40 * up                         # the arm stretches up (a stretched drawing of a happy reach)
+    top = sh + np.array([1.0 + 5.0 * sw, 31.0, -7.0 - 8.0 * sw])
+    P['shrugL'] = 6.0 * up
+    P['pawL'] = tuple(np.array([12.0, 44.0, -7.0]) * (1 - up) + np.asarray(top) * up + np.array([0, -3.0 * ant, 0]))
+    P['elbL'] = (.2, .3, -1); P['gripL'] = 1.0
+    P['pawR'] = (11.0, 41.0, 8.0)
     P['hpitch'] = .25 * up; P['look'] = (.3, .5 * up)
-    P['hroll'] = -.06 * sw
+    P['hroll'] = .06 * sw; P['hyaw'] = -.25 * up      # glances up at the flying scarf
     P['smile'] = .6 + .4 * up; P['squint'] = .35
     P['ears'] = -.1
     tie_t = seg(d, tie, on_neck)
     if d >= tie:
         # both paws at the neck, the band round it; then the right paw pulls the knot snug and lets go
         nk = np.asarray(P['neck'], float)
-        P['pawL'] = tuple(np.array([11.0, 41.0, -8.0]) * (1 - tie_t) + (nk + [8.0, -3.0, -5.0]) * tie_t)
-        P['pawR'] = tuple(np.asarray(P['pawR']) * (1 - tie_t) + (nk + [9.0, -4.0, 6.0]) * tie_t)
-        P['elbL'] = (0, -1, -1); P['elbR'] = (0, -1, 1); P['gripL'] = tie_t
+        P['pawL'] = tuple(np.asarray(P['pawL']) * (1 - tie_t) + (nk + [8.0, -3.0, -5.0]) * tie_t)
+        P['pawR'] = tuple(np.array([11.0, 41.0, 8.0]) * (1 - tie_t) + (nk + [9.0, -4.0, 6.0]) * tie_t)
+        P['armxL'] = 1.0 + (P.get('armxL', 1.0) - 1.0) * (1 - tie_t); P['shrugL'] = P.get('shrugL', 0) * (1 - tie_t)
+        P['elbL'] = (0, -1, -1); P['elbR'] = (0, -1, 1); P['gripR'] = tie_t
         P['hpitch'] = -.2 * tie_t + .1 * seg(d, on_neck + 10, on_neck + 24); P['look'] = (.2, -.4 * tie_t)
         P['squint'] = .35 + .3 * seg(d, on_neck + 10, on_neck + 20); P['smile'] = 1.0
         if d >= on_neck:
@@ -1020,13 +1026,14 @@ def act_s18(f, M):
     V = O.View(x, G, k, yaw=yaw, tilt=.06)
     pts, extra, others = {}, [], []
     tip = paw_tip(V, P, 'R', .5)
-    pts['paw'] = tip
+    tipL = paw_tip(V, P, 'L', .5)
+    pts['paw'] = tipL if d < tie else tip
     if world.scarf_holder('s18', f) == 'otter_paw':
         if d < tie:
             # flying from the fist, the whole length out in the wind
             fl = .4 + .6 * up
-            fn, path = scarf_held_fn(tip, (-.6, -.2), 's18', f, M, env, seed=18, droop=1.0 - .75 * up, flutter=1.0 + .4 * up, length=1.0,
-                                     lift=.2 * up)
+            fn, path = scarf_held_fn(tipL, (-.35, -1.0), 's18', f, M, env, seed=18, droop=1.0 - .8 * up, flutter=1.0 + .5 * up, length=1.0,
+                                     lift=.45 * up)
         else:
             # round the neck: from the right paw behind the neck to the left paw, the ends hanging
             nk = np.asarray(P['neck'], float)
@@ -1035,9 +1042,25 @@ def act_s18(f, M):
             sag = (1 - tie_t)
             path = np.array([tip + [0, 30 * sag], tip, back + [0, -6], a_, a_ + [0, 40 * sag + 6]])
             path = spl(path, n=6)
+            bl = seg(d, tie, tie + 16)
+            if bl < 1:
+                # coming down out of the wind: the flying shape eases into the loop round the neck
+                _, fly = scarf_held_fn(tipL, (-.35, -1.0), 's18', f, M, env, seed=18, droop=1.0 - .8 * up, flutter=1.0 + .5 * up, length=1.0, lift=.45 * up)
+                A = resample(fly, max(2.0, Hs * .01)); B = resample(path, max(2.0, Hs * .01))
+                m_ = 40
+                ia = np.linspace(0, len(A) - 1, m_); ib = np.linspace(0, len(B) - 1, m_)
+                A = np.c_[np.interp(ia, np.arange(len(A)), A[:, 0]), np.interp(ia, np.arange(len(A)), A[:, 1])]
+                B = np.c_[np.interp(ib, np.arange(len(B)), B[:, 0]), np.interp(ib, np.arange(len(B)), B[:, 1])]
+                e_ = bl * bl * (3 - 2 * bl)
+                path = A[::-1] * (1 - e_) + B * e_ if np.hypot(*(A[-1] - B[0])) < np.hypot(*(A[0] - B[0])) else A * (1 - e_) + B * e_
             fn = SC.band_fn(path, SC.WIDTH_REL * Hs, env, seed=181 + d // 2, fringe=(True, True))
-        extra.append(('front', fn))
-        others.append(dict(name='围巾', prop=True, x=float(path[-1][0]), y=float(path[-1][1]), s=1.0, points={'end': [float(tip[0]), float(tip[1])]}))
+        if d < tie + 8:
+            # just behind the head (the far paw holds it up behind the head), in front of the far arm
+            zs = V.p(np.asarray(P['head'], float))[2] + 2.0 * k
+            extra.append((zs, fn))
+        else:
+            extra.append(('front', fn))
+        others.append(dict(name='围巾', prop=True, x=float(path[-1][0]), y=float(path[-1][1]), s=1.0, points={'end': [float(pts['paw'][0]), float(pts['paw'][1])]}))
     p = Perf(x, G, k, yaw, P, tilt=.06, props=extra, points=pts, env=env)
     p.others = others
     return p

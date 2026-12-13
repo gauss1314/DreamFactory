@@ -146,3 +146,52 @@ def band_fn(P, w, env, seed=0, twist=None, fringe=(True, True), lw=None, alpha=1
                 cel.line(np.array([b0, b0 + bend]), max(.6, lw * .3), line, (.05, .7), .1, seed=seed * 17 + j + end, alpha=.7 * alpha)
             cel.line(np.array([L_[end], R_[end]]), lw * .9, line, (0, 0), .2, seed=seed * 19 + end, alpha=alpha)
     return fn
+
+
+def bunch_fn(c, rx, ry, env, seed=0, rot=0.0, lw=None, folds=4):
+    """the scarf crushed into a soft wad (clutched in both paws): a lumpy rounded silhouette, a few folds shown as
+    shadowed creases with knit ribs following them, and the warm pencil outline.  c: centre (screen px);
+    rx, ry: half sizes; rot: tilt (rad).  -> fn(cel)"""
+    c = np.asarray(c, float)
+    r = np.random.default_rng(seed)
+    ca, sa = math.cos(rot), math.sin(rot)
+    Rm = np.array([[ca, -sa], [sa, ca]])
+    th = np.linspace(0, 2 * math.pi, 9, endpoint=False) + r.uniform(0, .5)
+    rad = 1 + r.uniform(-.10, .12, len(th))
+    ring = np.c_[np.cos(th) * rx * rad, np.sin(th) * ry * rad] @ Rm.T + c
+    lit, shd, rimc = env.colors('scarf')
+    back = shd * .86
+    if lw is None:
+        lw = float(np.clip(1.2 + rx * .03, 1.6, 3.2))
+    line = env.line
+    # folds: S-shaped creases across the wad, each a lit lobe over a shadowed tuck
+    F = []
+    for i in range(folds):
+        y0 = (-.75 + 1.5 * (i + .5) / folds) + r.uniform(-.08, .08)
+        bow = r.uniform(.12, .28) * (1 if i % 2 else -1)
+        xs = np.linspace(-.92, .92, 7)
+        q = np.c_[xs * rx * math.sqrt(max(0.05, 1 - y0 * y0)), (y0 + bow * (1 - xs ** 2)) * ry] @ Rm.T + c
+        F.append(q)
+    Ld = env.L2
+
+    def fn(cel):
+        sil = spl(ring, closed=True)
+        cel.fill(sil, lit)
+        # shadow side of the whole wad (away from the light)
+        off = -np.asarray(Ld, float) * min(rx, ry) * .35
+        cel.fill(spl(ring * .9 + c * .1 + off, closed=True), shd, .55)
+        cel.fill(spl(ring * .55 + c * .45 - off * .6, closed=True), lit, .9)
+        for i, q in enumerate(F):
+            qq = spl(q, n=4)
+            # the tuck under each fold: a shadow crescent below the crease
+            nrm = np.array([-(qq[-1] - qq[0])[1], (qq[-1] - qq[0])[0]]); nrm /= np.hypot(*nrm) + 1e-9
+            if nrm @ (Rm @ [0, 1]) < 0: nrm = -nrm
+            tuck = np.vstack([qq, (qq + nrm * ry * .16)[::-1]])
+            cel.fill(tuck, back if i % 2 else shd, .8)
+            cel.line(qq, max(.8, lw * .7), line, (.25, .3), .25, seed=seed * 7 + i, alpha=.85)
+            # knit ribs running across the fold
+            for j in range(1, len(qq) - 1, max(1, len(qq) // 7)):
+                a = qq[j] - nrm * ry * .14; b = qq[j] - nrm * ry * .02
+                cel.line(np.array([a, b]), max(.6, lw * .35), shd, (.3, .3), .2, seed=seed * 5 + i * 31 + j, alpha=.6)
+        cel.line(sil, lw, line, (.06, .06), .3, seed=seed * 3 + 1)
+    return fn
