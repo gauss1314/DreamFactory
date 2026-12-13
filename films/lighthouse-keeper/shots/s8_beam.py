@@ -163,7 +163,8 @@ class Shot:
         img = img + (rgb('#606878') - img) * (self.mist * .75)[..., None]
         # the pool is far out, in the fog and the mist band: lay its light over them as well, so it reads
         pool = cv2.GaussianBlur(cv2.resize(np.clip(bs, 0, 1.2).astype(f32), (W, H), interpolation=cv2.INTER_LINEAR), (0, 0), 7.0)
-        img = comp.screen(img, (pool * Ms * .7)[..., None] * rgb('#ffe6b8'))
+        pool = pool * smooth(self.hz + 4, self.hz + 70, np.arange(H, dtype=f32)[:, None])       # thins out into the horizon haze
+        img = comp.screen(img, (pool * Ms * .6)[..., None] * rgb('#ffe6b8'))
         # reef in white water
         R = self.sp_reef.roi(d, cam.cx, cam.cy)
         if R is not None:
@@ -180,7 +181,7 @@ class Shot:
         # one swung away passes behind them
         v = cam.eye - self.lamp
         dep = np.where(zfull > 0, zfull, 0)
-        Bs = [ST.beam_volume(cam, self.lamp, [d_], depth=dep, t=t, reach=700., amt=.85, half=.009, r0=.75, gain=2.2) for d_ in dirs]
+        Bs = [ST.beam_volume(cam, self.lamp, [d_], depth=dep, t=t, reach=700., amt=.85, half=.009, r0=.75, gain=2.2, fade=(55., 520.)) for d_ in dirs]
         vn = v / np.linalg.norm(v)
         wf = [float(smooth(-.12, .12, float(np.dot(d_, vn)))) for d_ in dirs]      # eased, so nothing pops at the turn
         B = np.maximum(Bs[0], Bs[1])

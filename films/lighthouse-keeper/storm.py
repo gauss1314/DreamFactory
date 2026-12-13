@@ -195,7 +195,7 @@ def draw_bolt(img, segs, amt=1.0, col=STORM['bolt'], glow=1.0):
 
 # ===================================================================== the beam
 @njit(cache=True, fastmath=True, parallel=True)
-def _beam(ex, ey, ez, R, foc, cx, cy, h, w, LX, LY, LZ, D, half, r0, reach, depth, tmax, t, seed, lean, out):
+def _beam(ex, ey, ez, R, foc, cx, cy, h, w, LX, LY, LZ, D, half, r0, reach, depth, tmax, t, seed, lean, f0, f1, out):
     nb = D.shape[0]
     for j in prange(h):
         for i in range(w):
@@ -221,22 +221,27 @@ def _beam(ex, ey, ez, R, foc, cx, cy, h, w, LX, LY, LZ, D, half, r0, reach, dept
                 tc = (bb * ee - cc * dd) / den
                 sc = (aa * ee - bb * dd) / den
                 if sc < 0: sc = 0.0
-                Rc = r0 + sc * half
+                Rc = r0 + sc * half * 1.6
                 sinang = math.sqrt(max(1e-6, den / aa))
                 win = Rc * 3.0 / (sinang * dl) + 2.0
                 ta = max(.3, tc - win); tb = min(tm, tc + win)
                 if tb <= ta: continue
                 n = 22
                 dt = (tb - ta) / n
+                ab = 0.0
                 for k in range(n):
                     tt = ta + (k + .5) * dt
                     px = ex + dx * tt; py = ey + dy * tt; pz = ez + dz * tt
                     vx = px - LX; vy = py - LY; vz = pz - LZ
                     al = vx * ax + vy * ay + vz * az
                     if al <= 0: continue
+                    op = 0.0
+                    if f1 > 0 and al > f0:
+                        u = min(1.0, (al - f0) / (f1 - f0))
+                        op = u * u * (3 - 2 * u)
                     rx = vx - al * ax; ry = vy - al * ay; rz = vz - al * az
                     rr = math.sqrt(rx * rx + ry * ry + rz * rz)
-                    Rb = r0 + al * half
+                    Rb = r0 + al * half * (1 + .6 * op)
                     q = rr / Rb
                     if q > 1.6: continue
                     prof = math.exp(-q * q * 2.2)
@@ -244,21 +249,43 @@ def _beam(ex, ey, ez, R, foc, cx, cy, h, w, LX, LY, LZ, D, half, r0, reach, dept
                     s1 = _vn((px - pz * lean) * .12 + t * .6, py * .12, seed)
                     s2 = _vn(px * .03 + t * .2, (py + pz * .3) * .03, seed + 2)
                     dens = .45 + .55 * s1 * (.4 + s2)
-                    acc += prof * dens * dt * dl * math.exp(-al / reach) / (Rb * .9 + 1.0)
+                    ab += prof * dens * dt * dl * math.exp(-al / reach) / (Rb * .9 + 1.0)
+                acc += ab
             out[j, i] = acc
 
 
-def beam_volume(cam, lamp, dirs, depth=None, t=0., half=.055, r0=1.2, reach=500., tmax=3000., q=4, seed=5, lean=LEAN, amt=1.0, gain=1.2):
-    """visible beam: line integral through two cones.  depth: HxW z_cam of the nearest surface (0 = open sky)."""
+def beam_volume(cam, lamp, dirs, depth=None, t=0., half=.055, r0=1.2, reach=500., tmax=3000., q=4, seed=5, lean=LEAN, amt=1.0, gain=1.2, fade=None, tail0=.58):
+    """visible beam: line integral through two cones.  depth: HxW z_cam of the nearest surface (0 = open sky).
+    fade=(a0, a1): metres along the beam over which it thins out to nothing (default 0.6..1.0 x 2.5 reach)."""
     h, w = cam.h // q, cam.w // q
     foc = cam.f / q
     dep = np.zeros((h, w), np.float32) if depth is None else cv2.resize(depth, (w, h), interpolation=cv2.INTER_NEAREST).astype(np.float32)
     out = np.zeros((h, w), np.float32)
+    fd = (1.5 * reach, 2.5 * reach) if fade is None else fade
     D = np.asarray(dirs, np.float64).reshape(-1, 3)
     D = D / np.linalg.norm(D, axis=1, keepdims=True)
-    _beam(*map(float, cam.eye), cam.R.astype(np.float64), float(foc), cam.cx / q, cam.cy / q, h, w, float(lamp[0]), float(lamp[1]), float(lamp[2]), D,
-          half, r0, reach, dep, tmax, float(t), seed, lean, out)
-    out = 1 - np.exp(-np.maximum(out, 0) * gain)          # a long chord through the cone saturates softly, never clips
+    # toward its far end the beam thins out in the rain: it fades to nothing (and opens a little, inside _beam), so
+    # it never ends in a bright cap where it converges on the horizon.  The fade runs along the beam as drawn on the
+    # screen: over the last (1 - tail0) of the stretch from the lamp to the projection of fade[1].  Seen almost
+    # end-on a ray's chord crosses hundreds of metres of beam, so a fade along the beam in metres would not reach
+    # the picture.
+    yy, xx = np.mgrid[0:h, 0:w].astype(np.float32)
+    xx = (xx + .5) * q; yy = (yy + .5) * q
+    L = np.asarray(lamp, float)
+    for d_ in D:
+        ob = np.zeros((h, w), np.float32)
+        _beam(*map(float, cam.eye), cam.R.astype(np.float64), float(foc), cam.cx / q, cam.cy / q, h, w, float(L[0]), float(L[1]), float(L[2]), d_[None].copy(),
+              half, r0, reach, dep, tmax, float(t), seed, lean, float(fd[0]), float(fd[1]), ob)
+        ob = 1 - np.exp(-np.maximum(ob, 0) * gain)            # a long chord through the cone saturates softly, never clips
+        P, z = cam.project(np.array([L, L + d_ * fd[1]]))
+        if z[1] > 1.0 and z[0] > 1.0:
+            p0, p1 = P[0], P[1]
+            v = p1 - p0; vv = float(v @ v)
+            if vv > 4.0:
+                u = ((xx - p0[0]) * v[0] + (yy - p0[1]) * v[1]) / vv
+                u = np.clip((u - tail0) / (1 - tail0), 0, 1)
+                ob *= 1 - u * u * (3 - 2 * u)
+        out = 1 - (1 - out) * (1 - ob)                         # the fade goes after the saturation, or the end stays lit
     out = cv2.resize(out, (cam.w, cam.h), interpolation=cv2.INTER_CUBIC)
     return np.maximum(out, 0) * amt
 
