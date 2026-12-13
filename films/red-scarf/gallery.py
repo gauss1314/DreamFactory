@@ -93,7 +93,7 @@ class GallerySet:
     masks, and the sea's per-frame life.  pad: extra plate rows above the frame (for a tilt up)."""
 
     def __init__(self, key, name, cam_kw, tod, sun_off=48., sun_alt=None, ver='v1', banks=(), pad=0, sky_seed=1,
-                 caps=1.0, snow=True):
+                 caps=1.0, snow=True, post_shadows=True):
         self.key, self.name, self.tod, self.ver, self.pad = key, name, tod, ver, pad
         self.cam = make_cam(**cam_kw)
         self.cam_kw = cam_kw
@@ -105,6 +105,7 @@ class GallerySet:
         self.hz = SS.horizon_y(self.cam)
         self.light = self.sd * np.array([1, 1, .6]) + np.array([0, 0, .35])
         self.banks, self.sky_seed, self.caps, self.snow = banks, sky_seed, caps, snow
+        self.post_shadows = post_shadows       # False: no post shadows (a long lens close to a low sun makes the near ones fat)
         self.tp = TPAL[tod]
         self.marks0 = self.base_marks()
 
@@ -128,7 +129,7 @@ class GallerySet:
         del F
         def near():
             fl = GL.floor(cam, self.light, AT, seed=5, palette=self.tp)
-            sh = cv2.GaussianBlur(GL.post_shadows(cam, self.sd, AT), (0, 0), 2.2)
+            sh = cv2.GaussianBlur(GL.post_shadows(cam, self.sd, AT), (0, 0), 2.2) if self.post_shadows else np.zeros((H, W), f32)
             fl = np.dstack([fl[..., :3] * (1 - sh[..., None] * (1 - mix(rgb(self.tp['stone'][1]), rgb('#8a80b8'), .4)) * .30), fl[..., 3:]])
             fl = self._floor_paint(fl)
             if self.snow: fl = self._snow(fl)
