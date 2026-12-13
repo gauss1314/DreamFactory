@@ -204,7 +204,7 @@ def act_s2(f, M):
         P['footL'] = (5.0, 2.8, -8.5); P['footR'] = (-1.0, 2.8, 8.5)
         P['tail'] = tail_curve(ang=-.1, curl=.15 + .1 * st, ln=40)
     # the lantern arm: held out a little in front, low
-    P['pawR'] = (P['chest'][0] + 10.0, P['chest'][1] - 6.0, 9.5); P['elbR'] = (-.3, -.6, 1)
+    P['pawR'] = (P['chest'][0] + 12.0, P['chest'][1] + 1.0, 9.5); P['elbR'] = (-.2, -1.0, .8)   # held up and out, clear of the snow
     P['gripR'] = 1.0
     # the near arm swings a little against the stride
     sw = math.sin(2 * PI * ph + .6) if walking else 0.0
@@ -221,7 +221,7 @@ def act_s2(f, M):
         P['hyaw'] = .30 * h
         P['look'] = (.6 * seg(d, cry + 2, cry + 6), -.6 * h)
         P = lean(P, .10 * seg(d, cry + 10, cry + 22))
-        P['pawR'] = (P['chest'][0] + 10.0, P['chest'][1] - 6.0, 9.5)
+        P['pawR'] = (P['chest'][0] + 12.0, P['chest'][1] + 1.0, 9.5)
         P['scarf'] = (.6 * math.sin((d - cry) / 5.0) * math.exp(-(d - cry) / 30.0), 0.0)
     else:
         P['scarf'] = (1.2 + .5 * math.sin(4 * PI * ph - 1.0), .5 * math.cos(4 * PI * ph - 1.0))
