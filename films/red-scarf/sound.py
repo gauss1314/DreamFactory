@@ -70,7 +70,7 @@ SHOT_S = dict(s1=9, s2=4.5, s3=7.5, s4=7, s5=4, s6=5.5, s7=7, s8=4, s9=8.5, s10=
 RAMP = .4
 # per-part gain (dB) for the music, applied to the whole part so a tail that rings over a cut keeps its level
 PART_DB = dict(m_s1=7.5, m_s2=2, m_s3=2.5, m_s4=-3, m_s5=2, m_s6=-6, m_s7=2, m_s8=3, m_s9=-2, m_s10=-9.5, m_s11=4, m_s12=-3.5,
-               m_s13=-10, m_s14=-8, m_s16a=-17, m_s16b=-17, m_s17=-2.5, m_s18=-1, m_s19=5.5)
+               m_s13=-10, m_s14=-10, m_s16a=-17, m_s16b=-17, m_s17=-2.5, m_s18=-1, m_s19=5.5)
 MUSIC_DB = 0.0
 SFX_DB = 0.0
 

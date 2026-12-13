@@ -405,7 +405,7 @@ def m_s13(C):
     BRS(o, 'tuba', [(lg, .5, K('C1'), .9, dict(art='marc'))], -4, 2308, ep=ep)
     BRS(o, 'horn', [(lg + .02, .55, K('G3'), .9, dict(art='marc')), (gr, 1.6, K('Ab3'), (.95, .6), dict(art='marc'))], -3, 2309, n=4, ep=ep)
     # the grab: a cymbal and a sharp chord; then only the scarf in the paw, and the falling motif
-    crash(o, gr, -14, 2310, ep=ep)
+    crash(o, gr, -18, 2310, ep=ep)
     BRS(o, 'tpt', [(gr, .4, K('Db5'), .85, dict(art='marc'))], -6, 2311, n=2, ep=ep)
     hit(o, 'timp', gr, timp(K('Db2'), .85, 2312, 2.0), -7, ep=ep)
     e8 = .2
@@ -566,14 +566,16 @@ def m_s18(C):
     S(o, 'vn2', [(a - .2, ti - a + .2, K('Eb5'), (.2, .3))], -12, 3302, n=8, sord=True, ep=ep, expr=ex, tail=.2)
     S(o, 'vla', [(a - .2, ti - a - .2, K('G4'), (.18, .2))], -14, 3303, n=6, sord=True, ep=ep, expr=ex, tail=.05)
     # goodbye: the gull's motif once more, slow and tender, on the clarinet
-    WD(o, 'cl', gull_motif(wv + .4, .42, K('Eb4'), .4, arts={0: 'ten', 1: 'ten'}), -6, 3304, ep=ep, tail=.6)
+    # nine eighths that end just before the tie, so the warm chord arrives on a clean breath
+    e8 = (ti - .2 - (wv + .4)) / 9
+    WD(o, 'cl', gull_motif(wv + .4, e8, K('Eb4'), .4, arts={0: 'ten', 1: 'ten'}), -6, 3304, ep=ep, tail=.15)
     # the scarf goes back on: the chord from the shore, the same voicing
     ex2 = [(ti - .02, 0), (ti + .6, 0), (ti + 2.0, -3), (b + .5, -6)]
     S(o, 'vla', [(ti, b - ti + .4, K('G4'), (.45, .35))], -6, 3310, ep=ep, expr=ex2, tail=.6)
     S(o, 'vc', [(ti, b - ti + .4, K('Eb3'), (.55, .4))], -4, 3311, ep=ep, expr=ex2, tail=.6)
     S(o, 'vc', [(ti, b - ti + .4, K('Bb2'), (.5, .35))], -7, 3312, n=5, ep=ep, expr=ex2, tail=.6)
     S(o, 'cb', [(ti, b - ti + .4, K('Eb2'), (.55, .4))], -7, 3313, ep=ep, expr=ex2, tail=.6)
-    piano(o, [(ti, 'Eb2', .32, 3.0), (ti + .006, 'Bb2', .28, 3.0), (ti + .012, 'G3', .26, 3.0), (ti + .02, 'F4', .2, 2.8), (ti + .03, 'Bb4', .2, 2.8)],
+    piano(o, [(ti, 'Eb2', .32, 3.0), (ti + .004, 'Bb2', .28, 3.0), (ti, 'G3', .26, 3.0), (ti + .003, 'F4', .2, 2.8), (ti + .006, 'Bb4', .2, 2.8)],
           1.0, 3314, peds=((ti - .08, .6),))
     harp(o, [(ti + .015 + i * .06, K(m), .45 - .02 * i) for i, m in enumerate(['Eb2', 'Bb2', 'Eb3', 'G3', 'Bb3', 'F4', 'G4', 'Bb4', 'Eb5'])], -4, 3315, ep=ep)
     # the violins sing the theme's answer at last: F Eb C | Bb

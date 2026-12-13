@@ -144,7 +144,7 @@ def x_s5(C):
             put(t + .15, G.lantern_bail(3550 + k, .6), -12, p=.2, room='sky', wet=-12)
     put(a + 1.9, G.peep(3560, 3100, .4, .18, -.1, .1), -18, p=.1, room='sky', wet=-14)
     # the door: shouldered open, warm light, and the stove inside
-    put(dr, G.door_open(3570, 1.0), 2, p=-.35, room='room', wet=-12)
+    put(dr, G.door_open(3570, 1.0), 0, p=-.35, room='room', wet=-12)
     put(dr + .4, env_gain(lp(G.stove(dr + .4, b + .02, 3571), 2500, 2), dr + .4, [(dr + .4, -30), (dr + 1.0, -6), (b, -4)]), -4, p=-.4, room='room', wet=-12)
     return o.pack()
 
@@ -289,12 +289,17 @@ def x_s12(C):
 def x_s13(C):
     o, put, a, b, E = ctx(C, 's13')
     lg, gr = E['s13.lunge'], E['s13.grab']
-    outside(put, C, 's13', a, b, 4301, [(a, 1.0), (a + 1.5, 1.1), (b, .9)], -10, sea=-10, sea_lp=1500, snow=-90, whistle=.3)
+    # the wind holds its breath for a moment before the paw closes, then tears past again
+    outside(put, C, 's13', a, b, 4301, [(a, 1.0), (gr - .35, 1.1), (gr - .03, .6), (gr + .25, 1.15), (b, .9)], -10, sea=-10, sea_lp=1500,
+            snow=-90, whistle=.3)
     for k, t in enumerate((lg - .25, lg - .1, lg + .05)):
         put(t, SX.paw(4310 + k, .7, 'stone', claws=True), -8, p=.4 - .15 * k, room='sky', wet=-14)
     put(lg - .05, SX.whoosh(.6, [(0, 600), (.2, 1600), (.6, 500)], .8, [(0, 0), (.12, 1), (.6, 0)], [(0, .4), (.6, -.3)], 4313) * .15, 0, room='sky', wet=-12)
     y, lead = G.scarf_snap(4320, .9, 1.0)
-    put(gr - lead, y, -1, p=-.25, room='sky', wet=-12)
+    # the fist closing on wool: thick rather than sharp, so it reads through the chord without a needle peak
+    pk = np.abs(y).max()
+    y = np.tanh(3.0 * y / pk) / np.tanh(3.0) * pk
+    put(gr - lead, y, -2, p=-.25, room='sky', wet=-12)
     put(gr + .05, G.flutter(b - gr, 4321, [(0, 1.0), (1.2, .8), (b - gr, .6)], (9, 14)), -4, p=-.25, room='sky', wet=-12)
     # the chick slips out of the scarf and away, wings flailing, falling out of hearing
     fl = G.flurry(list(np.arange(0, 1.6, .1)), 4330, .5, 1.0, -.3)
