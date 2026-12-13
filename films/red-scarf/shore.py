@@ -610,6 +610,10 @@ class ShoreShot:
     def after_rocks(self, cam, R):
         return R
 
+    def bank_rock_a(self, R):
+        """the alpha that shore snow banks up against (default: everything after_rocks returned)"""
+        return R[..., 3]
+
     def after_bank(self, cam, img):
         return img
 
@@ -633,7 +637,7 @@ class ShoreShot:
             R = paint_set(cam, self.rocks(), k, seed=sd_ + 3, light=light, rock_light=np.array(self.ROCK_LIGHT), slab=self.SLAB, sizes=self.ROCK_SIZES, tex=self.TEX, cap_sizes=self.CAP_SIZES, drape=self.DRAPE, gain=self.SNOW_GAIN, dabs=self.DABS, thick=self.THICK, skirt=self.SKIRT, vmax=self.SNOW_VMAX)
             R = self.after_rocks(cam, R)
             img = comp.over(img, R)
-            img = bank(cam, self.rocks(), img, g, rock_a=R[..., 3], seed=sd_ + 5)
+            img = bank(cam, self.rocks(), img, g, rock_a=self.bank_rock_a(R), seed=sd_ + 5)
             img = self.after_bank(cam, img)
             seam = info['ok'].astype(f32) * (1 - gm) * (1 - R[..., 3])
             return np.dstack([img, R[..., 3], seam])

@@ -188,21 +188,23 @@ def paint_cottage(cam, seed=50):
     yy = np.arange(H, dtype=f32)[:, None]
     low = smooth_(380, 760, yy)
     nz = fbm(H, W, (110, 40, 14), (1, .6, .35), seed + 5)
-    wall = (F.lab > 0) & (F.lab < F.wall_end)
-    q1, q2 = np.quantile(nz[wall], [.06, .18])            # a few patches up high, more toward the snow
+    wall = (F.lab > 0) & (F.lab < gl)                    # stone faces only: not the glass, bars or sill
+    q1, q2 = np.quantile(nz[wall], [.03, .11])            # a few patches up high, more toward the snow
     thr = q1 + (q2 - q1) * low
-    wash = smooth_(thr - .02, thr + .02, nz)
+    wash = smooth_(thr - .035, thr + .035, nz)
     stone = repaint(F.col, (9, 4.5, 2.2), seed=seed + 1, lab=lab, thr=(0, .006, .01), aspect=2.6, jit=(.008, .02, .025), op=.9, dry=.3, curve=.3)
     # the plaster: light lavender, a touch warmer up high, cooler and darker toward the snow, uneven
     pc = rgb('#8e88b4') + (low * .35)[..., None] * (rgb('#6a6a9c') - rgb('#8e88b4'))
     pc = pc * (1 + .05 * fbm(H, W, (240, 80), (1, .5), seed + 6))[..., None]
     ang = (math.pi / 2 + .5 * fbm(H, W, (200, 60), (1, .5), seed + 7)).astype(f32)
     plaster = repaint(pc.astype(f32), (22, 10, 4.5), seed=seed + 8, angle=ang, mask=wall.astype(f32), thr=(0, .004, .006), aspect=2.2, jit=(.006, .015, .02), op=.85, dry=.35, curve=.6)
+    # where the wash is gone the stone still holds a film of it: patches read as worn, not as holes
+    stone = stone + .45 * wall[..., None] * (plaster - stone)
     k = (wash * wall)[..., None]
     g = stone * (1 - k) + plaster * k
     # the flaked edge: a thin dark line just below and right of each patch edge (plaster thickness, light from up-left)
     rim = np.clip(np.roll(np.roll(wash, 3, 0), 2, 1) - wash, 0, 1) * wall
-    g = g * (1 - .45 * cv2.GaussianBlur(rim, (0, 0), .8))[..., None]
+    g = g * (1 - .25 * cv2.GaussianBlur(rim, (0, 0), 1.2))[..., None]
     g = mottle(g, .02, seed + 2, .004, scales=(40, 14, 5))
     A = cv2.GaussianBlur(F.a, (0, 0), .6)
     # the doorway: where the door and the warm room are seen (drawn each frame)
@@ -211,6 +213,18 @@ def paint_cottage(cam, seed=50):
     cv2.fillPoly(dm, [np.round(q * 8).astype(np.int32)], 255, cv2.LINE_AA, 3)
     dm = dm.astype(f32) / 255
     win_m = (lab == gl).astype(f32)
+    # the glass is not a flat card: brighter low and toward the middle (the lamp is on the table), dimmer at the
+    # top corners; the lamp's glow lies faintly on the plaster around the frame
+    wy, wx = np.nonzero(win_m > 0)
+    if len(wy):
+        cy0, cy1, cx0, cx1 = wy.min(), wy.max(), wx.min(), wx.max()
+        yy2 = (yy - cy0) / max(cy1 - cy0, 1)
+        xx2 = (np.arange(W, dtype=f32)[None, :] - (cx0 + cx1) / 2) / max(cx1 - cx0, 1)
+        gls = np.clip(.78 + .3 * yy2 - .5 * xx2 ** 2, .55, 1.05)
+        gls = gls * (1 + .06 * fbm(H, W, (30, 10), (1, .5), seed + 9))
+        g = g * (1 - win_m[..., None]) + (g * gls[..., None]) * win_m[..., None]
+        halo = cv2.GaussianBlur(win_m, (0, 0), 38) * wall * (1 - win_m)
+        g = g + (halo * .55)[..., None] * (rgb('#ffb867') - g) * .5
     return np.dstack([g * A[..., None], A]), dm, win_m
 
 
@@ -304,7 +318,7 @@ def paint_door(seed=80):
 class Shot(shore.ShoreShot):
     n = 144
     key = KEY
-    VER = 'v7'
+    VER = 'v10'
     SEED = 50
     EYE, FOCAL, CX, CY = EYE, FOCAL, CX, CY
     TOWER = TOWER
@@ -331,12 +345,20 @@ class Shot(shore.ShoreShot):
     def after_rocks(self, cam, R):
         def mk():
             L, dm, wm = paint_cottage(cam, self.SEED)
-            img = paint_snow(cam, L[..., :3] / np.maximum(L[..., 3:4], 1e-4), L[..., 3])
-            return np.dstack([img * L[..., 3:4], L[..., 3], dm, wm])
+            return np.dstack([L, dm, wm])
         C = shore.cached(f'rs_s5_cottage_{self.VER}.npy', mk)
         self.doorway, self.winmask = C[..., 4].astype(f32).copy(), C[..., 5].astype(f32).copy()
         L = C[..., :4].astype(f32)
+        self._rocks_a, self._cottage_a = R[..., 3].copy(), L[..., 3].copy()
         return L + R * (1 - L[..., 3:4])
+
+    def bank_rock_a(self, R):
+        # shore's banks pile against the far rocks only; the cottage gets its own drifts (after_bank)
+        return getattr(self, '_rocks_a', R[..., 3])
+
+    def after_bank(self, cam, img):
+        # the drifts run past the cottage onto the ground, so they are painted over the whole plate
+        return paint_snow(cam, np.ascontiguousarray(img, f32), self._cottage_a)
 
     def setup(self):
         super().setup()
