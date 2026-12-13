@@ -270,6 +270,6 @@ class Shot:
         edge = [float(v) for v in c['edge']]
         wick = [float(v) for v in self.M['wick']]
         return otteract.actors('s7', f, self.M) + [
-            dict(name='窗扇', prop=True, x=float(self.M['sill'][0]), y=float(self.M['sill'][1]), s=1.0, points=dict(edge=edge)),
+            dict(name='窗扇', prop=True, x=float(self.M['sill'][0]), y=float(self.M['sill'][1]), s=1.0, points=dict(edge=edge, latch_tip=[float(v) for v in c['latch_tip']])),
             dict(name='灯芯', prop=True, x=wick[0], y=wick[1], s=1.0, points=dict(wick=wick)),
         ]

@@ -812,10 +812,9 @@ def _sill(M):
 
 
 def _sill_y(sm, x):
-    """ledge-top y at screen x: halfway between the front and back lines (the feet stand mid-ledge)"""
-    (a0, a1), (b0, b1) = sm['front'], sm['back']
-    yf = np.interp(x, [a0[0], a1[0]], [a0[1], a1[1]]); yb = np.interp(x, [b0[0], b1[0]], [b0[1], b1[1]])
-    return float((yf + yb) / 2.0)
+    """ledge-top y at screen x on its front edge line (where the feet stand, as seen)"""
+    a0, a1 = sm['front']
+    return float(np.interp(x, [a0[0], a1[0]], [a0[1], a1[1]]))
 
 
 def act_s7(f, M):
@@ -845,7 +844,7 @@ def act_s7(f, M):
         ly = lambda xx: _sill_y(sm, xx)
         cs = M['casement'](f) if callable(M.get('casement')) else {}
         E, _ = _casement_edge(M, f, 1.0)
-        latch_p = np.asarray(cs.get('latch', E + [-12.0, 25.0]), float)
+        latch_p = np.asarray(cs.get('latch_tip', cs.get('latch', E + [-12.0, 25.0])), float)
         x_go = sx + 40.0                                          # where it jumps from
         turn1 = seg(d, 30, 34)                                    # back to the sash -> face the window
         turn2 = seg(d, 38, 42)                                    # face the window -> the room

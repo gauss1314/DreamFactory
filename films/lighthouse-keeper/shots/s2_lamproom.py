@@ -154,8 +154,11 @@ class Shot:
         ox = W / 2 + (cx - W / 2) * (1 - 1 / z); oy = H / 2 + (cy - H / 2) * (1 - 1 / z)
         T = lambda x, y: ((x - ox) * z + W / 2, (y - oy) * z + H / 2)
         out = []
+        paw = None
         for a in otteract.actors('s2', f, self.M):
             a = dict(a)
+            if not a.get('prop') and 'paw' in a.get('points', {}):
+                paw = np.array(a['points']['paw'], float)
             # position and size stay on the set's ground plane, before the camera push; contact
             # points are where they are drawn
             if 'points' in a:
@@ -164,4 +167,12 @@ class Shot:
         # what the otter touches, for the contact check: the glass it wipes
         out.append(dict(name='透镜', prop=True, x=float(T(*self.M['lens'])[0]), y=float(T(*self.M['lens'])[1]), s=z,
                         points=dict(glass=[float(v) for v in T(*self.M['lens'])])))
+        # and the lip of the hatch it climbs out over: the point on the near edge closest to its paw
+        a0, a1 = (np.array(v, float) for v in self.M['hatch_lip'])
+        if paw is None:
+            q = (a0 + a1) / 2
+        else:
+            u = np.clip(np.dot(paw - a0, a1 - a0) / max(1e-9, np.dot(a1 - a0, a1 - a0)), 0, 1)
+            q = a0 + u * (a1 - a0)
+        out.append(dict(name='梯口', prop=True, x=float(T(*q)[0]), y=float(T(*q)[1]), s=z, points=dict(edge=[float(v) for v in T(*q)])))
         return out
