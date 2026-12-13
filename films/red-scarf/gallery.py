@@ -30,19 +30,19 @@ TOP_SURF = Z_TOP + GL.TOP_W * .5  # what a gull's feet stand on
 
 # the tower in this film's light (a lighthouse.PAL-shaped dict per time of day; colour script, CONTRACT.md)
 TPAL = {
-    'day': dict(stone=['#4e5270', '#666884', '#7e7e98', '#9894a6', '#b2acb2', '#cec6c0', '#e8e2d8'],
+    'day': dict(stone=['#646880', '#787a92', '#7e7e98', '#9894a6', '#b2acb2', '#cec6c0', '#e8e2d8'],
                 red=['#4e2a40', '#6a3044', '#86384a', '#a8404a', '#c05a5a', '#d87a70'],
                 copper=['#2e4a5e', '#3c5e6c', '#4e7678', '#62908a', '#80aa9c', '#a4c4b0', '#cce0cc'],
                 iron='#3e4660', iron_hi='#8c94b0', glass='#4a5a7c', sky='#a8c4e0', mortar='#787c9e',
                 roof=['#3e4660', '#4e5670', '#626a84', '#7a829c', '#a0a8bc'], warm='#ffc46b', door='#4e4a62',
                 grime='#7a8494', rust='#8a5a5a', bloom=.15, see=.5),
-    'golden': dict(stone=['#5a5070', '#786a86', '#9a8694', '#b89c9c', '#d4b4a4', '#ecd0b0', '#f8e6c8'],
+    'golden': dict(stone=['#6e6280', '#867890', '#9a8694', '#b89c9c', '#d4b4a4', '#ecd0b0', '#f8e6c8'],
                    red=['#4a2638', '#642c3e', '#823646', '#a0404a', '#ba5a56', '#d27a68'],
                    copper=['#34465a', '#425a66', '#547072', '#688a80', '#84a490', '#a4bca0', '#ccd4b4'],
                    iron='#3e3c58', iron_hi='#c8a890', glass='#5a5470', sky='#eec694', mortar='#786a86',
                    roof=['#3e3c58', '#4e4a64', '#645e76', '#7e768a', '#a49aa8'], warm='#ffc46b', door='#4e4058',
                    grime='#7a7484', rust='#8a5a5a', bloom=.15, see=.5),
-    'sunset': dict(stone=['#4a3a5c', '#6a5276', '#8a6a88', '#a87e8e', '#c8988e', '#e2b498', '#f4d0aa'],
+    'sunset': dict(stone=['#5c4a6a', '#765e7e', '#8a6a88', '#a87e8e', '#c8988e', '#e2b498', '#f4d0aa'],
                    red=['#4a2238', '#62283e', '#7e3044', '#9a3c48', '#b45452', '#cc6e5e'],
                    copper=['#34405a', '#425468', '#526a72', '#64807a', '#7e9886', '#9cb092', '#c4c8a8'],
                    iron='#3a2e50', iron_hi='#c49890', glass='#5a4a72', sky='#e08a78', mortar='#6a5276',
@@ -55,6 +55,9 @@ SNOW = '#e4e8f4'                                                       # the las
 
 def ring(az, r, z):
     return GL.ring(AT, az, r, z)
+
+
+GVER = 'g4'                    # bump when the set itself (palettes, floor, railing) changes: every plate is rebuilt
 
 
 def make_cam(yaw, eh=.38, er=1.62, eaz=0., focal=760., hz=683., h=H, w=W, pitch=0.):
@@ -106,7 +109,7 @@ class GallerySet:
         self.marks0 = self.base_marks()
 
     def _cached(self, name, fn):
-        p = cache_path(f'rs_{self.key}_{self.name}_{name}_{self.ver}.npy')
+        p = cache_path(f'rs_{self.key}_{self.name}_{name}_{self.ver}{GVER}.npy')
         if os.path.exists(p): return np.load(p).astype(f32)
         a = fn(); np.save(p + '.tmp.npy', a.astype(np.float16)); os.replace(p + '.tmp.npy', p)
         return np.load(p).astype(f32)
@@ -144,6 +147,7 @@ class GallerySet:
         a = fl[..., 3]
         if a.max() <= 0: return fl
         col = fl[..., :3] / np.maximum(a[..., None], 1e-4)
+        col = self._grout(col, a)
         ang = fbm(H, W, (160, 50), (1, .5), 17) * .25
         # each flag is its own label (the joints are the edges between them), so no stroke crosses a joint
         L8 = (np.clip(cv2.GaussianBlur(col, (0, 0), 1.2), 0, 1) * 255).astype(np.uint8)
@@ -155,6 +159,35 @@ class GallerySet:
         g = mottle(g, .02, 23, .004, scales=(60, 20, 7))
         col = np.where((a > .02)[..., None], g, col)
         return np.dstack([col * a[..., None], a])
+
+    def _grout(self, col, a):
+        """gallery_lk's joints are cut for a far view; this close they open into violet trenches.  Let the flags grow
+        back over them until only a narrow line of grout is left down the middle of each joint (about 3-6 px), and
+        take out the confetti of yellow lichen while at it (the walkway is scrubbed by the wind up here)."""
+        lum = col @ np.array([.3, .55, .15], f32)
+        hsv = cv2.cvtColor(np.clip(col, 0, 1).astype(f32), cv2.COLOR_RGB2HSV)
+        on = a > .5
+        ref = np.median(lum[on]) if on.any() else .5
+        joint = (on & (lum < ref - .10)).astype(np.uint8)
+        joint = cv2.morphologyEx(joint, cv2.MORPH_OPEN, np.ones((3, 3), np.uint8))
+        d = cv2.distanceTransform(joint, cv2.DIST_L2, 3)
+        hw = cv2.dilate(d, np.ones((41, 41), np.uint8))
+        keep = (d >= np.maximum(hw - np.clip(hw * .25, 1.5, 3.0), .5)) & (joint > 0)
+        lichen = on & (hsv[..., 0] > 30) & (hsv[..., 0] < 75) & (hsv[..., 1] > .28)
+        lichen = cv2.dilate(lichen.astype(np.uint8), np.ones((5, 5), np.uint8)) > 0
+        fill = (((joint > 0) & ~keep) | lichen) & on
+        if not fill.any(): return col
+        base = np.where(on[..., None], col, np.median(col[on & (joint == 0)], axis=0)[None, None])
+        c8 = (np.clip(base, 0, 1) * 255).astype(np.uint8)
+        small = cv2.resize(c8, (W // 2, H // 2), interpolation=cv2.INTER_AREA)
+        m2 = cv2.resize(fill.astype(np.uint8) * 255, (W // 2, H // 2), interpolation=cv2.INTER_NEAREST)
+        ip = cv2.inpaint(small, m2, 6, cv2.INPAINT_TELEA)
+        ip = cv2.resize(ip, (W, H), interpolation=cv2.INTER_LINEAR).astype(f32) / 255.
+        # the grout that is left: a little lighter and greyer than the trench was
+        out = np.where(fill[..., None], ip, col)
+        g = keep[..., None]
+        out = np.where(g, mix(col, ip * .78, .45), out)
+        return out
 
     def _rail_light(self, rail):
         """the iron against a bright sky: a cool sky-light along the upper edges, a touch of warm bounce below"""
