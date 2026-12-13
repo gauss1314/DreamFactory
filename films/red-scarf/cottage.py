@@ -709,3 +709,26 @@ def day_plates(S, Ld=SUN_S9, sun_col='#ffd8a0', sky_col='#a8b8dc', amb_col='#a48
     g = img.mean(-1, keepdims=True)
     img = 1 - (1 - (g + (img - g) * .85)) * (1 - rgb('#ecdcb4') * .16)
     return img.astype(f32), sun.astype(f32)
+
+
+# ------------------------------------------------------------------ the lighthouse beam, seen from inside
+# The cottage stands at the tower's foot (lighthouse.HOUSE_AT, floor .15 m below the tower's base) with its front wall
+# (our +Y) facing the world's -Y.  Interior (x, y, z) -> world (HX - x, HY - y, z - .15): a half turn, no mirror.
+def world_cam(key):
+    """the interior camera re-expressed in the island's world frame (tower base at the origin)"""
+    import lighthouse as lh
+    c = CAMS[key]
+    hx, hy = lh.HOUSE_AT
+    tw = lambda p: (hx - p[0], hy - p[1], p[2] - .15)
+    return Camera3D(tw(c['eye']), tw(c['target']), c['f'], W, H, cx=W * .5, cy=H * .5)
+
+
+def beams_outside(wcam, az, dip=.11):
+    """both beams in the snowy air as seen from the cottage (0.. intensity per pixel); az = world azimuth of beam 1.
+    The sweep is wide and soft this close under the lamp: it crosses the window as a pale shaft falling to the sea."""
+    import lighthouse as lh
+    B = np.zeros((H, W), f32)
+    for k in range(2):
+        I, _ = lh.beam_field(wcam, az + k * math.pi, (0, 0, 0), spread=.06, r0=.5, fade=240., cap=2.0, dip=dip, step=6)
+        B += I
+    return B

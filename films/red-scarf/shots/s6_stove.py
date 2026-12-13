@@ -8,7 +8,7 @@ stove; the otter sits on the rug and holds out a fish (2.5 s the gull turns back
 import math
 import numpy as np, cv2
 from lp import W, H, comp, cache_path
-from lp.paint import rgb, f32, fbm
+from lp.paint import rgb, f32, fbm, smooth
 from lp.ink import Cel, spl, over_roi
 import os
 import world
@@ -72,6 +72,8 @@ class Shot:
         ys, xs = np.nonzero(self.glass > .5)
         self.gbox = (xs.min(), ys.min(), xs.max() + 1, ys.max() + 1)
         self.drift = self.snowdrift()
+        self.wcam = CT.world_cam(KEY)
+        self.streak = fbm(H, W, (90, 25, 8), (1, .5, .3), 68, aspect=.35).astype(f32)
         ys, xs = np.nonzero(self.hole > .5)
         self.hbox = (xs.min(), ys.min(), xs.max() + 1, ys.max() + 1)
         # snow outside the window: flakes on a slow slant, each its own size and depth
@@ -98,7 +100,13 @@ class Shot:
         img = self.base + self.fire * k
         g = self.glass[..., None]
         img = img * (1 - g) + (self.out * .92 + rgb('#2e2c50') * .06) * g
-        self.snow(img, f)
+        B = self.beam(f)
+        if B is not None:
+            # the lamp up on the tower: a pale shaft sweeps the snowy sky beyond the glass every 4 s
+            core = smooth(.75, 1.45, B) * (1 + .18 * np.roll(self.streak, int(f * 5), 0))   # the shaft, streaky with falling snow
+            lay = np.clip(B, 0, 2)[..., None] * .10 * rgb('#b8b8dc') + core[..., None] * .42 * rgb('#ffe8b8')
+            img = comp.screen(img, np.clip(lay, 0, .75) * self.glass[..., None])
+        self.snow(img, f, B)
         d = self.drift
         img = img * (1 - d[..., 3:4]) + d[..., :3]
         self.flames(img, f, k)
@@ -186,7 +194,15 @@ class Shot:
         lay = c.rgba()
         return (lay * self.glass[..., None]).astype(f32)
 
-    def snow(self, img, f):
+    def beam(self, f):
+        """the two beams in the air outside (world.beam_az on this film's clock), or None while both point away"""
+        if world.lamp_on(KEY, f) <= 0: return None
+        B = CT.beams_outside(self.wcam, world.beam_az(KEY, f)) * world.lamp_on(KEY, f)
+        x0, y0, x1, y1 = self.gbox
+        if B[y0:y1, x0:x1].max() < .02: return None
+        return B
+
+    def snow(self, img, f, B=None):
         x0, y0, x1, y1 = self.gbox
         w, h = x1 - x0, y1 - y0
         t = f / 24.0
@@ -200,7 +216,12 @@ class Shot:
             yy, xx = np.mgrid[iy - Rr:iy + Rr + 1, ix - Rr:ix + Rr + 1].astype(f32)
             soft = 1 + (s > 2.6) * 1.6
             a = np.clip((s + .5 - np.hypot(xx - X, (yy - Y) * 1.15)) / soft, 0, 1) * (.8 - .25 * (s > 2.6)) * self.glass[iy - Rr:iy + Rr + 1, ix - Rr:ix + Rr + 1]
-            img[iy - Rr:iy + Rr + 1, ix - Rr:ix + Rr + 1] += a[..., None] * (rgb('#c8cce8') - img[iy - Rr:iy + Rr + 1, ix - Rr:ix + Rr + 1])
+            col = rgb('#c8cce8')
+            if B is not None:
+                lit = min(1., float(B[iy, ix]) * .8)          # a flake crossing the shaft catches the light
+                col = col * (1 - lit) + rgb('#fff4d8') * lit
+                a = np.clip(a * (1 + .4 * lit), 0, 1)
+            img[iy - Rr:iy + Rr + 1, ix - Rr:ix + Rr + 1] += a[..., None] * (col - img[iy - Rr:iy + Rr + 1, ix - Rr:ix + Rr + 1])
 
     def flames(self, img, f, k):
         """inside the open door: the glowing bed of embers and tongues of flame (drawn on twos), the door leaf open"""
