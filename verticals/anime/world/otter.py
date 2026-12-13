@@ -542,6 +542,15 @@ def mat_belly(Pl, Nl, Ul):
     return mat_body(Pl, Nl, Ul)
 
 
+def mat_shoulder(Pl, Nl, Ul):
+    """the shoulder's bulge: brown, only the inner front edge takes a little of the chest's cream"""
+    return dict(cream=mat_body(Pl, Nl, Ul)['cream'] - 7.0)
+
+
+def _sh_point(che, P, s_, key):
+    return che + [1.0, 3.5, s_ * 10.0] + np.array([.6, 1.0, -s_ * .3]) * P.get('shrug' + key, 0.0)
+
+
 STAND = dict(
     pelvis=(0, 24, 0), chest=(1.5, 51, 0), neck=(2.5, 64, 0), rp=18.5, rc=14.5, rn=10.5,
     head=(4.5, 80.5, 0), hyaw=0.0, hpitch=0.0, hroll=0.0,
@@ -606,6 +615,15 @@ def build(P, V):
     pel, che, nek = np.array(P['pelvis'], float), np.array(P['chest'], float), np.array(P['neck'], float)
     torso = [Cone(pel, che, P['rp'], P['rc'], mat_body, fr_b), Cone(che, nek, P['rc'], P['rn'], mat_body, fr_b),
              Ell(pel + [0, -6, 0], (P['rp'] * .98, P['rp'] * .62, P['rp'] * .92), mat=mat_body, frame=fr_b)]
+    shd = float(P.get('shoulders', 0.0))
+    if shd > 0:
+        # the shoulders grow out of the body: a deltoid bulge in the torso's own silhouette, turned toward the arm,
+        # so the upper arm comes out of the fur of the chest's side instead of sitting on it
+        for s_, key in ((-1, 'L'), (1, 'R')):
+            sh0 = _sh_point(che, P, s_, key)
+            dv = unit(np.asarray(P['paw' + key], float) - sh0)
+            c = sh0 + dv * 1.8 * shd + np.array([-.6, -.8, -s_ * 1.6])
+            torso.append(Ell(c, (5.6 * shd + .4, 7.4 * shd + .4, 5.0 * shd + .4), frame_from(dv), mat=mat_shoulder, frame=fr_b))
     pieces.append(Piece('torso', torso, 'fur', k=4.0, spiky=P['wet'],
                         tufts=lambda PL: .9 * np.clip((PL[1] - 36) / 6, 0, 1) * np.clip((PL[0] - 1) / 5, 0, 1)
                         + .5 * np.clip((PL[1] - 14) / 8, 0, 1) * np.clip((-PL[0] - 6) / 5, 0, 1), tuft_amp=1.3))
@@ -638,17 +656,42 @@ def build(P, V):
         fa = unit(pw - el)
         Rf = frame_from(fa); lat, upv = Rf[:, 2], Rf[:, 1]
         wr = pw - fa * PAW
-        prim = [Sweep([sh_ + [-.5, 2.0, 0], sh_, sh_ * .55 + el * .45 + upv * .4, el, el * .45 + wr * .55, wr],
-                      [6.0, 5.8, 5.3, 4.1, 3.9, 3.1], None, fr_b),
-                Ell(pw - fa * .4, (3.5, 2.5, 3.4), Rf, mat_paw, fr_b)]
-        for j, q in enumerate((-2.1, -.7, .7, 2.1)):
-            prim.append(Ell(pw + fa * (2.5 - .4 * abs(q)) + lat * q * 1.12 + upv * .25, (2.15, 1.6, 1.55), Rf, mat_paw, fr_b))
-        pc = Piece('arm' + key, prim, 'fur', k=.55, roots=[(sh_, 7.5)], spiky=P['wet'] * .6, jag=.14,
+        gp = float(P.get('grip' + key, P.get('grip', 0.0)))
+        if shd > 0:
+            # the upper arm starts inside the body (the root is under the shoulder's fur) and is thicker at the top
+            ua = unit(el - sh_)
+            prim = [Sweep([sh_ + np.array([-.6, .8, -s_ * 3.2]) * shd, sh_ + ua * 1.5, sh_ * .55 + el * .45 + upv * .5, el, el * .45 + wr * .55, wr],
+                          [6.4, 6.0, 5.2, 4.2, 3.9, 3.1], None, fr_b),
+                    Ell(pw - fa * .4, (3.5, 2.5, 3.4), Rf, mat_paw, fr_b)]
+        else:
+            prim = [Sweep([sh_ + [-.5, 2.0, 0], sh_, sh_ * .55 + el * .45 + upv * .4, el, el * .45 + wr * .55, wr],
+                          [6.0, 5.8, 5.3, 4.1, 3.9, 3.1], None, fr_b),
+                    Ell(pw - fa * .4, (3.5, 2.5, 3.4), Rf, mat_paw, fr_b)]
+        if gp > 0:
+            # the toes curl over toward the palm (wrapping round what the paw holds); claws follow the last joint
+            cg = gp * 1.25
+            tdir = lambda q, a_: fa * math.cos(a_) - upv * math.sin(a_)
+            tc = [pw + fa * .6 + tdir(q, cg * .7) * (1.9 - .3 * abs(q)) + lat * q * 1.12 + upv * .25 for q in (-2.1, -.7, .7, 2.1)]
+            for j, (q, c_) in enumerate(zip((-2.1, -.7, .7, 2.1), tc)):
+                prim.append(Ell(c_, (2.15, 1.6, 1.55), frame_from(tdir(q, cg)) if abs(tdir(q, cg)[1]) < .9 else Rf, mat_paw, fr_b))
+            claws = [(c_ + tdir(q, cg * 1.25) * 1.5, tdir(q, cg * 1.4)) for q, c_ in zip((-2.1, -.7, .7, 2.1), tc)]
+            creases = [(c_ + upv * .9, c_ - tdir(q, cg) * 1.2 + upv * 1.0) for q, c_ in zip((-.7, .7), tc[1:3])]
+        else:
+            for j, q in enumerate((-2.1, -.7, .7, 2.1)):
+                prim.append(Ell(pw + fa * (2.5 - .4 * abs(q)) + lat * q * 1.12 + upv * .25, (2.15, 1.6, 1.55), Rf, mat_paw, fr_b))
+            claws = [(pw + fa * (4.0 - .4 * abs(q)) + lat * q * 1.12 + upv * .25, fa) for q in (-2.1, -.7, .7, 2.1)]
+            creases = [(pw + fa * (2.6 - .4 * abs(q)) + lat * q * 1.12 + upv * 1.2, pw + fa * (1.2 - .3 * abs(q)) + lat * q * 1.05 + upv * 1.3)
+                       for q in (-1.4, 0.0, 1.4)]
+        pc = Piece('arm' + key, prim, 'fur', k=.55 if shd <= 0 else .9, roots=[(sh_, 7.5 if shd <= 0 else 9.5)], spiky=P['wet'] * .6, jag=.14,
                    tufts=lambda PL: .35 * np.clip((PL[1] - 30) / 8, 0, 1), tuft_amp=.8)
         pc.toes = (pw, fa, 3.0)
-        pc.claws = [(pw + fa * (4.0 - .4 * abs(q)) + lat * q * 1.12 + upv * .25, fa) for q in (-2.1, -.7, .7, 2.1)]
-        pc.creases = [(pw + fa * (2.6 - .4 * abs(q)) + lat * q * 1.12 + upv * 1.2, pw + fa * (1.2 - .3 * abs(q)) + lat * q * 1.05 + upv * 1.3)
-                      for q in (-1.4, 0.0, 1.4)]
+        pc.claws = claws
+        pc.creases = creases
+        if shd > 0:
+            # armpit fur: a few short strokes where the upper arm's underside goes into the chest
+            ua = unit(el - sh_)
+            dn = unit(np.cross(ua, [0, 0, 1.0]) * -s_ + [0, -1.0, 0])
+            pc.pits = [(sh_ + ua * (2.5 + 1.2 * i) + dn * 4.6 + [-.8 * i, 0, -s_ * .6], sh_ + ua * (1.2 + .8 * i) + dn * 7.6 + [-1.2 - .8 * i, -.5, -s_ * 1.5]) for i in range(3)]
         pieces.append(pc)
     # ---- legs: a round haunch, a short shin and a big webbed foot
     for s_, key in ((-1, 'L'), (1, 'R')):
@@ -672,7 +715,8 @@ def build(P, V):
     # ---- scarf: the visible arc of a knitted ring around the neck, a knot and two ends
     nc = nek + [0.4, .4, 0]
     rn_here = P['rn'] + .3
-    pieces.append(scarf_piece(P, V, nc, fr_b, rn_here))
+    if not P.get('noscarf', False):
+        pieces.append(scarf_piece(P, V, nc, fr_b, rn_here))
     geo = dict(hd=hd, Rh=Rh, H=H, fr_h=fr_h, nc=nc, ears=ears_)
     return pieces, geo
 
@@ -726,6 +770,10 @@ def toes(cel, pc, V, env, k, lw):
         if V.d(b - a)[2] < -.9: continue
         p = V.p(np.array([a, b]))[:, :2]
         cel.line(p, max(.7, lw * .55), env.line, (.1, .6), .1, seed=650 + j, alpha=.85)
+    for j, (a, b) in enumerate(getattr(pc, 'pits', ())):
+        if V.d(b - a)[2] < -.9: continue
+        p = V.p(spl3(np.array([a, (a + b) / 2 + [-.4, 0, 0], b]), n=4))[:, :2]
+        cel.line(p, max(.7, lw * .5), mix(rgb(PAL['fur_sh']), env.line, .45), (.1, .85), .1, seed=680 + j, alpha=.8)
     cl = getattr(pc, 'claws', None)
     if not cl: return
     col = mix(rgb('#e6dccb'), env.col, .2) * (1 - .6 * env.dark) + env.amb * .3 * env.dark
@@ -974,8 +1022,11 @@ def draw(img, view, P, env, seed=0, lw=None, clip=None, extra=None, ret_layer=Fa
     zo = P.get('zo', {}) or {}
     byn = {q.name: q for q in pieces}
     for q in pieces: q.zkey += bias.get(q.name, 0)
-    byn['scarf'].zkey = byn['torso'].zkey + .5
-    byn['head'].zkey = max(byn['head'].zkey, byn['scarf'].zkey + .5)
+    if 'scarf' in byn:
+        byn['scarf'].zkey = byn['torso'].zkey + .5
+        byn['head'].zkey = max(byn['head'].zkey, byn['scarf'].zkey + .5)
+    else:
+        byn['head'].zkey = max(byn['head'].zkey, byn['torso'].zkey + 1.0)
     for q in pieces: q.zkey += zo.get(q.name, 0) * k
     if parts is not None: pieces = [q for q in pieces if q.name in parts]
     hz = byn['head'].zkey
