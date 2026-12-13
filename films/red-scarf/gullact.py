@@ -258,7 +258,7 @@ def act_s6(f, M):
     bed = M.get('basket_bed', M.get('basket', (760, 830)))
     k = k_of(M)
     yaw = .7
-    sit = G.pose(wL_droop=.4, puff=.35, body=(0.0, 21.0, 0.0), pitch=.15, tuck=0.0, footL=(4.0, 10.0, -5.0), footR=(4.0, 10.0, 5.0),
+    sit = G.pose(wL_droop=.4, puff=.35, body=(0.0, 21.0, 0.0), pitch=.15, tuck=1.0,                     # sitting in the blanket: the feet are under it
                  head=(16.0, 53.0, 0.0), hpitch=.05)
     away = G.pose(sit, hyaw=-1.05, hpitch=.22, squint=.45, head=(13.0, 54.0, 0.0))            # nose up, turned away
     peek = G.pose(away, hyaw=-.55, squint=.1)
@@ -282,7 +282,8 @@ def act_s6(f, M):
         V0 = G.view_at(G.seat_body(P), bed[0], bed[1], k, yaw=yaw, tilt=.1)
         tgt = fish if fish is not None else V0.p(G.beak_body(snap))[:2]
         w_ = seg(t, 5.92, 6.0) * (1 - seg(t, 6.12, 6.4))
-        P2 = G.reach_head(P, V0, G.beak_body, tgt, maxd=24.0)
+        P2 = G.reach_head(P, V0, G.beak_body, tgt, maxd=34.0)
+        P2 = G.reach_head(P2, V0, G.beak_body, tgt, maxd=34.0)      # the head's pitch moves the beak too: once more
         P['head'] = tuple(np.asarray(P['head']) * (1 - w_) + np.asarray(P2['head']) * w_)
     P['gulp'] = seg(t, 6.55, 7.5) if 6.55 <= t < 7.6 else -1.0
     P['gape'] = .35 * seg(t, 5.8, 5.95) * (1 - seg(t, 5.98, 6.02)) + .25 * (6.12 <= t < 6.5)
@@ -355,7 +356,7 @@ def act_s9(f, M):
             w, lift = flap_at(f - int((flp - .05) * FPS), 3.2)
             P = with_wings(P, w)
             P['tail'] = .15; P['tailfan'] = .5
-        hop = max(0.0, math.sin(math.pi * np.clip((t_ - (flp + .9)) / .45, 0, 1))) * 10.0
+        hop = max(0.0, math.sin(math.pi * np.clip((t_ - (flp + .9)) / .45, 0, 1))) * 5.5   # a little hop: the feet stay over the crate
         gx, gy = cx, cy
         V = G.view_at(G.feet_body(P), cx, cy - hop * k, k, yaw=yaw, tilt=tilt)
         air = hop * k
