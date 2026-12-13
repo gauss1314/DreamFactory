@@ -658,7 +658,7 @@ class ShoreShot:
         az = world.beam_az(self.key, f)
         B = np.zeros((H, W), f32)
         for k in range(2):
-            I, _ = lh.beam_field(self.cam, az + k * math.pi, TOWER_AT, spread=.06, r0=.5, fade=260., cap=2.0, dip=.11, step=8)
+            I, _ = lh.beam_field(self.cam, az + k * math.pi, getattr(self, 'TOWER', TOWER_AT), spread=.06, r0=.5, fade=260., cap=2.0, dip=.11, step=8)
             B += I
         y = np.arange(H, dtype=f32)[:, None]
         return B * (1 - self.rockA) * (.55 + .45 * smooth(self.CY + 40, self.CY - 60, y)) * lamp

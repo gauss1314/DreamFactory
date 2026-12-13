@@ -296,3 +296,49 @@ def lamp_light(h, w, x, y, R, f=0, flick=.05, power=1.6, ox=0, oy=0):
     d = np.sqrt((xx + ox - x) ** 2 + ((yy + oy - y) * 1.15) ** 2) / R
     k = 1 + flick * (math.sin(f * .9) * .6 + math.sin(f * 2.3 + 1.3) * .4)
     return (np.exp(-d ** power) * k).astype(f32)
+
+
+def cushion(img, q, th, seed, droop=.35, hump=.5, lit=1.0, ends=.25, rough=1.0, feather=0.):
+    """a soft cushion of lying snow along a screen edge q ((n, 2), left to right): a lumpy rounded top standing `th`
+    px above the edge, its underside drooping over it, lit on top (PAL 4 -> 3), blue in the underside (PAL 2 -> 1),
+    the two ends rounded off; painted in strokes that follow it.  -> img"""
+    from lp.paint import repaint
+    r = np.random.default_rng(seed)
+    q = np.asarray(q, float)
+    L = np.r_[0, np.cumsum(np.hypot(*np.diff(q, axis=0).T))]
+    if L[-1] < 4: return img
+    s = np.arange(0, L[-1], 3.0)
+    x = np.interp(s, L, q[:, 0]); y = np.interp(s, L, q[:, 1])
+    n = len(s)
+    def noise(Lk):
+        k = max(3, int(L[-1] / Lk) + 3)
+        v = r.uniform(0, 1, k)
+        return np.interp(np.linspace(0, k - 1, n), np.arange(k), v)
+    u = s / L[-1]
+    tap = np.clip(np.minimum(u, 1 - u) / max(ends, 1e-3), 0, 1) ** .5
+    top = y - th * (.55 + hump * (noise(th * 2.5) - .3) + .15 * rough * (noise(th * .8) - .5)) * tap
+    bot = y + th * droop * (.3 + .9 * noise(th * 1.2) + .4 * (noise(th * .4) - .5)) * tap
+    x0, x1 = int(max(0, x.min() - 4)), int(min(img.shape[1], x.max() + 5))
+    y0, y1 = int(max(0, top.min() - 4)), int(min(img.shape[0], bot.max() + 5))
+    if x1 <= x0 or y1 <= y0: return img
+    P = np.vstack([np.c_[x, top], np.c_[x[::-1], bot[::-1]]]) - (x0, y0)
+    m = np.zeros((y1 - y0, x1 - x0), np.uint8)
+    cv2.fillPoly(m, [np.round(P * 8).astype(np.int32)], 255, cv2.LINE_AA, 3)
+    a = m.astype(f32) / 255
+    yy = np.arange(y0, y1, dtype=f32)[:, None]
+    xx = np.arange(x0, x1)
+    tt = np.interp(xx, x, top); bb = np.interp(xx, x, bot); ee = np.interp(xx, x, y)
+    t = np.clip((yy - tt[None]) / np.maximum(bb - tt, 1)[None], 0, 1)
+    pal = [rgb(c) for c in PAL]
+    hi = pal[4] * lit + pal[3] * (1 - lit)
+    # lit top -> body -> the underside in shadow (a painter's three tones, softly joined)
+    c = hi[None, None] + smooth(.30, .55, t)[..., None] * (pal[3] - hi)[None, None]
+    under = smooth(.0, .8, (yy - ee[None]) / np.maximum(bb - ee, 1)[None]) * (yy > ee[None] - 1)
+    c = c + under[..., None] * .75 * (pal[2] - c)
+    g = repaint(c.astype(f32), (max(2.5, th * .18), max(1.5, th * .09)), seed=seed + 1, angle=np.zeros(a.shape, f32), mask=a, thr=(0, .006), aspect=3.5,
+                jit=(.004, .012, .015), op=.85, dry=.3, curve=.6)
+    if feather > 0:                      # lying on the ground: its foot melts into the snow it rises from
+        a = a * np.clip((bb[None] - yy) / feather, 0, 1)
+    sub = img[y0:y1, x0:x1]
+    img[y0:y1, x0:x1] = sub + a[..., None] * (g - sub)
+    return img
