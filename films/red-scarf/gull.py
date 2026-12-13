@@ -26,7 +26,7 @@ PAL = dict(body='#9a8a7c', body_sh='#6a5a58', body_hi='#c8b8a4',
            tip='#4a3a38', tip_sh='#33282a',              # wing tips and tail band
            pale='#bcb0a4', pale_sh='#8a7c78',            # head and breast
            under='#b0a294', under_sh='#7e7070',          # underwing
-           smudge='#8a7a70', smudge_sh='#5e504e',        # the juvenile's dark eye smudge
+           smudge='#a49688', smudge_sh='#766a68',        # the juvenile's dark eye smudge
            beak='#3a2c2e', beak_sh='#241a1c', beakb='#a87a7a', beakb_sh='#7a5458',
            leg='#b08080', leg_sh='#7e5658', mouth='#8a3a40', mouth_sh='#5a2228',
            eye='#1e1618', snow='#d8d6ee', snow_sh='#9a9ccc')
@@ -85,7 +85,7 @@ class GEnv(O.Env):
 # ------------------------------------------------------------------ pose
 WING = dict(spread=0.0, roll=0.0, sweep=0.0, bend=0.0, twist=0.0, droop=0.0, fan=1.0, mess=0.0)
 STAND = dict(
-    body=(0.0, 30.0, 0.0), pitch=.22, roll=0.0, puff=0.0,          # body centre, front-up tilt, side roll, fluffed up
+    body=(0.0, 28.0, 0.0), pitch=.22, roll=0.0, puff=0.0,          # body centre, front-up tilt, side roll, fluffed up
     head=(17.0, 62.5, 0.0), hyaw=0.0, hpitch=0.0, hroll=0.0,       # head centre (body space) and its turn
     gape=0.0, blink=0.0, squint=0.0, look=(0.0, 0.0), gulp=-1.0,   # gulp: lump on the throat, 0 top .. 1 down
     footL=(3.0, 0.0, -6.5), footR=(3.0, 0.0, 6.5), fyL=0.0, fyR=0.0, tuck=0.0,   # tuck 1: legs folded back in flight
@@ -209,7 +209,7 @@ def wing_geo(P, side, Rb, bc):
         a_open = 1.25 - 1.42 * q                # P1 points back, P10 out
         a_fold = 1.50 - .07 * q
         a = a_fold + (a_open - a_fold) * s3
-        a += (q - .5) * .18 * (fan - 1) * s3 + mess * rr.uniform(-.25, .25)
+        a += (q - .5) * .18 * (fan - 1) * s3 + mess * rr.uniform(-.12, .12)
         L = PRI_LEN[i] * (1 + mess * rr.uniform(-.08, .05))
         feathers.append(dict(kind='pri', i=i, b=base, a=a, L=L, w=7.4 - 1.2 * q, q=q))
     # secondaries along the ulna, tertials along the humerus
@@ -217,7 +217,7 @@ def wing_geo(P, side, Rb, bc):
         q = i / (NSEC - 1)                      # 0 at the wrist .. 1 at the elbow
         rr = _rng_feather(side, 20 + i)
         base = W2 + (E2 - W2) * q
-        a = (1.38 + .10 * q) * s2 + (1.52 + .03 * q) * (1 - s2) + mess * rr.uniform(-.2, .2)
+        a = (1.38 + .10 * q) * s2 + (1.52 + .03 * q) * (1 - s2) + mess * rr.uniform(-.1, .1)
         feathers.append(dict(kind='sec', i=i, b=base, a=a, L=(30.0 - 2.0 * q) * (1 + mess * rr.uniform(-.1, .05)), w=8.6, q=q))
     for i in range(NTER):
         q = i / max(1, NTER - 1)
@@ -290,6 +290,8 @@ def wing_layer(V, wg, env, k, lw, seed, adult=False, detail=True):
     lc = env.line
     rr = np.random.default_rng(seed * 13 + (7 if wg['side'] == 'L' else 3))
 
+    s3f = wg['spread']
+
     def fn(cel):
         bnd = wg['bend']
         for fd in order:
@@ -323,7 +325,10 @@ def wing_layer(V, wg, env, k, lw, seed, adult=False, detail=True):
             # ink: the outline open at the base, heavier for the outer primaries
             if k > .25:
                 w = lw * (.62 if fd['kind'] != 'pri' else .62 + .3 * fd['q'])
-                ol = np.vstack([p[2:n2], p[n2:-2]]) if fd['kind'] == 'pri' else np.vstack([p[n2 - 4:n2], p[n2:n2 + 4]])
+                if fd['kind'] == 'pri' and (s3f > .35 or fd['q'] > .7):
+                    ol = np.vstack([p[2:n2], p[n2:-2]])
+                else:
+                    ol = np.vstack([p[n2 - 4:n2], p[n2:n2 + 3]])
                 cel.line(ol, max(.55, w), lc, (.2, .2), .2, seed=seed * 5 + fd['i'] * 3 + len(fd['kind']), tremor=.2, alpha=.92)
         # covert plate on top
         pl = V.p(wg['plate'])[:, :2]
@@ -384,9 +389,9 @@ def build(P, V, adult=False):
         a_, b_ = hd + Rb @ [2.0, -9.0, 0], neck_base + Rb @ [4.0, 2.0, 0]
         gc = a_ + (b_ - a_) * gq
         tor.append(Ell(gc, (6.5, 6.0, 7.5), Rb, mat_torso, fr_l))
-    pieces.append(Piece('torso', tor, 'body', k=4.5, kz=2.0, jag=.12, tuft_amp=1.4 + 1.2 * puff, tuft_freq=.30,
+    pieces.append(Piece('torso', tor, 'body', k=4.5, kz=2.0, jag=.12, tuft_amp=.75 + .6 * puff, tuft_freq=.30,
                         tufts=(lambda PL: .9 * np.clip((-PL[1] - 6) / 5, 0, 1) + .7 * np.clip((PL[0] - 14) / 6, 0, 1)
-                               + .5 * puff) if not adult else None))
+                               + .25 * puff * np.clip((PL[1] + 4) / 8, 0, 1)) if not adult else None))
     # ---- tail: a flat fan behind the rump
     tp = P['tail']; tf = P['tailfan']
     Rt = Rb @ rot((0, 0, 1), -.12 + tp)
@@ -397,8 +402,8 @@ def build(P, V, adult=False):
                         'body', k=1.5, lifts=3))
     # ---- legs and webbed feet (folded back under the tail in flight)
     tuck = P['tuck']
-    for s_, key in ((-1, 'L'), (1, 'R')):
-        hip = B([2.0, -13.0, s_ * 5.5])          # the knee is hidden in the belly feathers
+    for s_, key in (((-1, 'L'), (1, 'R')) if tuck < .95 else ()):     # in flight the feet are drawn up into the belly
+        hip = B([2.0, -11.0, s_ * 5.5])          # the knee is hidden in the belly feathers
         ft = np.array(P['foot' + key], float)
         ft_t = B([-24.0, -5.0, s_ * 3.5])
         ft = ft * (1 - tuck) + ft_t * tuck
@@ -544,8 +549,8 @@ def snow_layer(V, geo, P, env, k, lw, seed):
     for i in range(int(9 * amt) + 2):
         f_ = rr.uniform(-16, 12); r_ = rr.uniform(-7, 7)
         spots.append((B([f_, 16.0 + 2.5 * math.cos(f_ / 14), r_]), rr.uniform(1.6, 3.4)))
-    for i in range(int(4 * amt) + 1):
-        spots.append((H([rr.uniform(-6, 3), 12.0, rr.uniform(-5, 5)]), rr.uniform(1.4, 2.6)))
+    vd = V.M.T @ np.array([0, 0, 1.0])
+    spots = [(c, r_) for c, r_ in spots if unit(c - geo['bc'] + [0, 6.0, 0]) @ vd > .05]
     lit, shd, _ = env.colors('snow')
 
     def fn(cel):
@@ -568,13 +573,13 @@ def scarf_wrap_piece(P, V, geo, t_wrap=1.0, frm=None):
     view_dir = V.M.T @ np.array([0, 0, 1.0])
     loose = 1 - t_wrap
     prims, arcs = [], []
-    th = np.linspace(0, 2 * np.pi * 2.3, 120)
-    fpos = 8.0 - 22.0 * (th / th[-1])           # from the neck down to the belly
-    rad_u, rad_r = 19.5 + 4 * loose, 18.5 + 4 * loose
-    loc = np.stack([fpos, rad_u * np.cos(th) - 1.5, rad_r * np.sin(th)], 1)
-    loc[:, 1] -= 4.0 * np.clip((fpos + 6) / 14, 0, 1) * 0
+    th = np.linspace(0, 2 * np.pi * 2.7, 150)
+    fpos = 15.0 - 30.0 * (th / th[-1])          # from the neck down past the belly
+    prof = np.sqrt(np.clip(1 - ((fpos + 2.0) / 31.0) ** 2, .25, 1))
+    rad_u, rad_r = (20.5 + 4 * loose) * prof, (19.5 + 4 * loose) * prof
+    loc = np.stack([fpos + 3.0 * np.cos(th), rad_u * np.cos(th) - 3.0, rad_r * np.sin(th)], 1)
     pts = bc[None] + loc @ Rb.T
-    nrm = (pts - (bc[None] + (np.c_[fpos, np.zeros_like(fpos) - 1.5, np.zeros_like(fpos)] @ Rb.T)))
+    nrm = (pts - (bc[None] + (np.c_[fpos, np.zeros_like(fpos) - 3.0, np.zeros_like(fpos)] @ Rb.T)))
     vis = (nrm @ view_dir) > -1.0
     runs, cur = [], []
     for i in range(len(pts)):
@@ -591,10 +596,10 @@ def scarf_wrap_piece(P, V, geo, t_wrap=1.0, frm=None):
             tg = unit(tg) if np.linalg.norm(tg) > 1e-6 else np.array([1., 0, 0])
             out_ = unit(c - bc); out_ = unit(out_ - tg * (out_ @ tg))
             Rm = np.stack([tg, unit(np.cross(out_, tg)), out_], 1)
-            prims.append(Ell(c, (4.4, 6.2, 3.4), Rm, O.mat_scarf, fr_b))
+            prims.append(Ell(c, (4.4, 6.8, 3.6), Rm, O.mat_scarf, fr_b))
     # the hanging end, from the front of the lowest turn
-    e0 = B([2.0, -16.0, 9.0])
-    ends = [[e0, B([0.0, -24.0, 12.0]) + [0, 0, 0], B([-3.0, -32.0 - 3 * loose, 13.0])]]
+    e0 = B([12.0, -6.0, 10.0])
+    ends = [[e0, B([13.0, -13.0, 13.0]), B([11.0, -19.0 - 3 * loose, 14.0])]]
     prims.append(Sweep(ends[0], [4.0, 4.2, 4.6], O.mat_scarf, fr_b, n=4))
     pc = Piece('scarf', prims, 'scarf', k=1.6, lifts=5, kz=4.0)
     pc.arcs, pc.ends, pc.R0 = arcs, ends, 14.0
@@ -669,6 +674,8 @@ def draw(img, view, P, env, seed=0, lw=None, scarf=None, extra=None, adult=False
     byn['beak'].zkey = byn['head'].zkey + (1.0 * k if V.d(geo['Rh'] @ [1, 0, 0])[2] > -.3 else -30 * k)
     byn['jaw'].zkey = byn['beak'].zkey - .3
     byn['tail'].zkey -= 4 * k
+    for nm in ('legL', 'legR'):
+        if nm in byn and P['tuck'] > .3: byn[nm].zkey = byn['torso'].zkey - 1.0
     if 'scarf' in byn:
         byn['scarf'].zkey = byn['torso'].zkey + 1.0
         if scarf[0] == 'loose': byn['head'].zkey = max(byn['head'].zkey, byn['scarf'].zkey + .5)
@@ -687,7 +694,7 @@ def draw(img, view, P, env, seed=0, lw=None, scarf=None, extra=None, adult=False
     mf = mouth_layer(V, geo, P, env, k, lw)
     if mf is not None: layers.append((byn['jaw'].zkey - .1, 'extra', mf))
     sf = snow_layer(V, geo, P, env, k, lw, seed)
-    if sf is not None: layers.append((max(byn['torso'].zkey, byn['head'].zkey) + 6 * k, 'extra', sf))
+    if sf is not None: layers.append((byn['torso'].zkey + 10.5 * k, 'extra', sf))
     hz = byn['head'].zkey
     layers.append((hz + .5, 'face', None))
     if extra:

@@ -57,15 +57,17 @@ def birds(key, f, M):
         w, lift = _wing(f, hz, ph0, gph, i)
         P = with_wings(P0, w)
         if key == 's10':
-            t0 = world.ev('s10', 'flock') + r.uniform(-.2, .9)
-            sp = r.uniform(560, 720)                       # px per second, right to left overhead
-            y0 = r.uniform(80, 420)
-            x = 2300 + r.uniform(0, 300) - sp * (t - t0) + 40 * math.sin(t * r.uniform(.6, 1.1) + i)
+            # a loose skein: the leader first at `flock`, the others strung out behind it over a second and a half
+            t0 = world.ev('s10', 'flock') + i * .22 + r.uniform(-.08, .12)
+            sp = r.uniform(600, 740)                       # px per second, right to left overhead
+            lo, hi = M.get('flock_band', (30, 190))
+            y0 = lo + (hi - lo) * ((i * .61 + r.uniform(0, .3)) % 1.0)
+            x = 2250 + r.uniform(0, 120) - sp * (t - t0) + 40 * math.sin(t * r.uniform(.6, 1.1) + i)
             y = y0 + 18 * math.sin(t * r.uniform(.5, .9) + 2 * i) + wdy * 10
-            gs = r.uniform(95, 150) * size
+            gs = r.uniform(68, 105) * size
             k = gs / G.STAND_U
             yaw = math.pi + r.uniform(-.15, .15)
-            tilt = -.55 - .3 * (y0 < 200)                 # seen from below: white bellies and underwings
+            tilt = -.45 - .35 * float(np.clip((hi - y0) / (hi - lo + 1e-6), 0, 1))                 # seen from below: white bellies and underwings
             if t < t0 - .5 or x < -400: continue
             # the call: an open beak now and then
             if (int((t + r.uniform(0, 2)) * 2) % 5) == 0: P['gape'] = .8

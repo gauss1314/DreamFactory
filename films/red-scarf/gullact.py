@@ -161,12 +161,12 @@ def act_s3(f, M):
     tx, ty = M.get('gull', (900, 860))
     k = k_of(M)
     # cowering, fluffed up, eyes half shut; the lantern's light comes in from the right
-    cower = G.pose(**HURT, puff=.8, head=(13.0, 52.0, 0.0), pitch=.10, hyaw=-.25, hpitch=-.12, squint=.55, snow=1.0,
+    cower = G.pose(**HURT, puff=.8, body=(0.0, 22.0, 0.0), head=(13.0, 46.0, 0.0), pitch=.10, hyaw=-.25, hpitch=-.12, squint=.55, snow=1.0,
                    blink=.25, tail=-.1)
-    back = G.pose(cower, head=(8.0, 50.0, 0.0), pitch=.0, hyaw=.55, hpitch=-.05, squint=.15, blink=0.0, puff=.9)
-    threat = G.pose(cower, head=(19.0, 62.0, 0.0), pitch=.32, hyaw=.75, hpitch=.28, gape=1.0, squint=0.0, blink=0.0, puff=1.0,
-                    wR_spread=.48, wR_roll=.55, wR_sweep=.1, wL_spread=.30, wL_roll=.15, tail=.15, tailfan=.6)
-    settle = G.pose(cower, head=(15.0, 56.0, 0.0), hyaw=.6, hpitch=.02, squint=0.0, blink=0.0, puff=.85,
+    back = G.pose(cower, head=(8.0, 44.0, 0.0), pitch=.0, hyaw=.55, hpitch=-.05, squint=.15, blink=0.0, puff=.9)
+    threat = G.pose(cower, body=(0.0, 27.0, 0.0), head=(19.0, 60.0, 0.0), pitch=.32, hyaw=.75, hpitch=.28, gape=1.0, squint=0.0, blink=0.0, puff=1.0,
+                    wR_spread=.9, wR_roll=.62, wR_sweep=.15, wR_bend=-.15, wL_spread=.42, wL_roll=-.05, tail=.15, tailfan=.6)
+    settle = G.pose(cower, body=(0.0, 24.0, 0.0), head=(15.0, 51.0, 0.0), hyaw=.6, hpitch=.02, squint=0.0, blink=0.0, puff=.85,
                     wR_spread=.12, wR_roll=.1, wL_spread=.2)
     P = keys(t, [(0.0, cower), (1.3, cower), (1.75, back), (1.92, back), (2.0, threat), (3.3, threat), (3.9, settle), (6.0, settle)])
     if 2.0 <= t < 3.3:
@@ -206,7 +206,9 @@ def act_s4(f, M):
     op, _ = otter_points('s4', f, M)
     if 2.38 <= t < 2.95:
         V0 = G.view_at(G.feet_body(P), tx, ty, k, yaw=yaw, tilt=.1)
-        paw = op.get('paw', np.array([tx + 2.1 * k * G.STAND_U * .55, ty - k * G.STAND_U * .55]))
+        # where the otter's paw got to at the end of its reach (it snaps back at the peck): the beak lands there
+        op2, _ = otter_points('s4', min(f, int(round(peck * FPS)) - 1), M)
+        paw = op2.get('paw', np.array([tx + 2.1 * k * G.STAND_U * .55, ty - k * G.STAND_U * .55]))
         w_ = seg(t, 2.38, 2.5) * (1 - seg(t, 2.62, 2.95))
         P2 = G.reach_head(P, V0, G.beak_body, paw, maxd=22.0)
         P['head'] = tuple(np.asarray(P['head']) * (1 - w_) + np.asarray(P2['head']) * w_)
@@ -219,10 +221,6 @@ def act_s4(f, M):
         P['snow'] = .35
     V = G.view_at(G.feet_body(P), tx + 1.0 * sv, ty, k, yaw=yaw, tilt=.1)
     perf = Perf(V, P, scarf=scarf, gx=tx, gy=ty)
-    if scarf is not None and t < wrap + .1:
-        # the hand-over: the scarf starts where the otter left it
-        a = op.get('围巾.a', op.get('scarf_a'))
-        perf.points['围巾.b'] = a if a is not None else V.p(np.array(P['body']))[:2]
     return perf
 
 
@@ -453,7 +451,7 @@ def act_s12(f, M):
         # the gust: lifted, flipped back over the rail and gone, wings flailing
         tg = t_ - gst
         g = world.gust('s12', f)
-        P = with_wings(P, dict(spread=1.0, roll=.6 * math.sin(f * 1.3) - .2, bend=.5 * math.sin(f * 1.7 + 1), sweep=.2 * math.sin(f * 1.1)))
+        P = flail(P, f, min(1.0, tg / .3))
         P['roll'] = -tg * 4.5
         P['pitch'] = .3 + tg * 2.2
         P['gape'] = .7 * (tg < 1.0)
@@ -480,21 +478,34 @@ def act_s13(f, M):
     yaw = math.pi - .3
     # still in the air just beyond the rail, tumbling, the scarf streaming up toward the otter's paw
     P = G.pose(head=(18.0, 63.0, 0.0), gape=.6, hpitch=.4, tuck=.6)
-    P = with_wings(P, dict(spread=1.0, roll=.7 * math.sin(f * 1.4), bend=.6 * math.sin(f * 1.9 + .5), sweep=.25 * math.sin(f * 1.2)))
+    P = flail(P, f)
     if t_ < grab:
-        bx = 780.0 - 10 * t_; by = gy0 + 60 + 40 * t_
+        # blown back past the rail, the scarf end streaming up to where the otter's paw will close on it
+        bx = gx0 - 50 - 12 * t_; by = gy0 + 95 + 30 * t_
         rl = 1.2 + .6 * t_
     else:
         tf = t_ - grab
         # slipping out of the loop, then falling out of the bottom of the frame (wings flung up, flailing)
-        bx = 780.0 - 10 * grab - 30 * tf
-        by = gy0 + 60 + 40 * grab + 120 * tf + 700 * tf * tf
+        bx = gx0 - 50 - 12 * grab - 30 * tf
+        by = gy0 + 95 + 30 * grab + 120 * tf + 700 * tf * tf
         rl = 1.2 + .6 * grab + 3.0 * tf
     V = G.view_at(np.array(P['body']), bx, by, k, yaw=yaw, tilt=.06, roll=rl)
     perf = Perf(V, P, gx=bx, gy=ground, air=ground - by)
     if world.scarf_holder('s13', f) == 'gull_loose':
         perf.scarf = ('loose', (-.2, 1.4 + .3 * math.sin(t_ * 9)), t_)
     return perf
+
+
+def flail(P, f, amt=1.0):
+    """panic: each wing on its own, on ones, half folding and snapping open, the tips whipping"""
+    Q = dict(P)
+    for s_, ph in (('L', 0.0), ('R', 2.1)):
+        Q['w' + s_ + '_spread'] = .62 + .38 * math.sin(f * .85 + ph) * amt
+        Q['w' + s_ + '_roll'] = .95 * math.sin(f * 1.35 + ph * 1.3) * amt
+        Q['w' + s_ + '_bend'] = .7 * math.sin(f * 1.9 + ph + .5) * amt
+        Q['w' + s_ + '_sweep'] = .3 * math.sin(f * 1.05 + ph * .7) * amt
+    Q['tailfan'] = .5 + .5 * math.sin(f * .7)
+    return Q
 
 
 # ================================================================== s14: falling, seen from above
@@ -509,8 +520,7 @@ def act_s14(f, M):
     gs = s0 * (s1 / s0) ** q
     k = gs / G.STAND_U
     P = G.pose(head=(18.0, 60.0, 0.0), gape=.5, tuck=.7)
-    P = with_wings(P, dict(spread=1.0, roll=.8 * math.sin(f * 1.1), bend=.6 * math.sin(f * 1.6), sweep=.3 * math.sin(f * .9)))
-    P['wL_roll'] = .8 * math.sin(f * 1.1 + 2.0)
+    P = flail(P, f)
     V = G.view_at(np.array(P['body']), pos[0], pos[1], k, yaw=.3 + t_ * 2.0, tilt=1.2, roll=t_ * 3.1)
     return Perf(V, P, gx=pos[0], gy=pos[1], air=0.0)
 
@@ -519,7 +529,7 @@ def act_s14(f, M):
 def act_s16(f, M):
     t_ = f / FPS
     rise, cry = world.ev('s16', 'rise'), world.ev('s16', 'cry')
-    k0 = k_of(M, .7)
+    k0 = k_of(M, 1.0)
     ry = rail_y(M, 1000.0) if 'rail_top' in M else 780.0
     # below the rail -> over it at `rise` -> up into the gold sky; the long call while gliding; then up and away
     ks = [(0.0, (1000.0, 1300.0)), (rise, (1010.0, ry - 40)), (2.6, (930.0, 470.0)), (cry - .3, (860.0, 330.0)),
