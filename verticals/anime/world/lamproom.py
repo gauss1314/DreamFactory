@@ -74,6 +74,12 @@ CAMS = {
 }
 # the window that blows open (bay index) -- seen in s5/s7 on the left, in s2 left of the lamp
 OPEN_BAY = 3
+# The Red Scarf's own cameras on the same room (keys start with 'rs'; its lens turns on its own clock,
+# world.lens_angle / lens_at).  rs7: from the right of the lamp, the red drum on the right and the otter at the brass
+# filler on the left; rs19: from beside the crates, looking out past the lens at the bay the beam crosses at
+# the film's 142.5 s (az 222.6 deg), that window on the left of the frame.
+CAMS['rs7'] = dict(eye=(.45, -1.35, .52), target=(.62, .45, .55), f=900, cx=W * .5, cy=H * .52)
+CAMS['rs19'] = dict(eye=(1.40, -.50, .50), target=(-.59, -.33, .75), f=1000, cx=W * .5, cy=H * .5)
 
 
 DOOR_OFF = math.atan2(CAMS['s5']['eye'][1], CAMS['s5']['eye'][0]) - .55
