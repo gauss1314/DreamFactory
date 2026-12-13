@@ -17,6 +17,7 @@ import math
 import numpy as np, cv2
 from lp import W, H, comp, clouds
 from lp.paint import f32, rgb, mix, ramp, smooth, fbm, grid, repaint, mottle, Canvas, arcs, jit_color
+from lp.cam import Camera3D
 
 FPS = 24
 
@@ -28,12 +29,14 @@ PAL = {
                 lit='#8cb0cc', trough='#2e4c78', foam='#f0f6ff', glint='#fffaf0', sun='#fffaf0', glow='#fff4e0'),
     'golden': dict(sky=[(0, '#9fb0c8'), (.35, '#d8c2a8'), (.7, '#eec694'), (1, '#f2c890')],
                    cloud=('#fff2dc', '#f4d2a8', '#d8a890', '#a88c98'), cloud_mist='#f0d0a8', strata=('#ffe8c4', '#f2c8a0', '#e8b088'),
-                   sea_near='#5a6688', sea_mid='#7a7a92', sea_far='#c8a898', haze='#ecc8a0',
-                   lit='#e8c49c', trough='#4a5278', foam='#fff2dc', glint='#fff4d8', sun='#fff6dc', glow='#ffe6b8'),
+                   sea_near='#666a8c', sea_mid='#8a8094', sea_far='#cca898', haze='#ecc8a0',
+                   lit='#e8c49c', trough='#4a5278', foam='#fff2dc', glint='#fff4d8', sun='#fff6dc', glow='#ffe6b8',
+                   sheen_sv=.42, sheen_sh=.10, sky_refl=.18),
     'sunset': dict(sky=[(0, '#5e5a90'), (.38, '#a86e98'), (.72, '#e08a78'), (1, '#f0b070')],
                    cloud=('#ffd8a8', '#f0a888', '#c07a8c', '#7a6290'), cloud_mist='#e0a08c', strata=('#ffcc98', '#f0a080', '#d08a88'),
-                   sea_near='#4e4478', sea_mid='#6e5a8a', sea_far='#a8789a', haze='#e8a088',
-                   lit='#c890a0', trough='#3e3466', foam='#ffe8d0', glint='#ffd8a0', sun='#fff0c0', glow='#ffd8a0'),
+                   sea_near='#584a82', sea_mid='#6e5a8a', sea_far='#a8789a', haze='#e8a088',
+                   lit='#c890a0', trough='#3e3466', foam='#ffe8d0', glint='#ffd8a0', sun='#fff0c0', glow='#ffd8a0',
+                   sheen_sv=.55, sheen_sh=.085, sky_refl=.22),
 }
 
 
@@ -135,10 +138,10 @@ def sea_plate(cam, pal, sd, seed=7, density=1.0, sky=None):
     base = ramp(q, [(0, P['sea_near']), (.45, P['sea_near']), (.62, P['sea_mid']), (.82, P['sea_far']), (.93, P['haze']), (1, P['haze'])])
     d = cam.rays(); d /= np.linalg.norm(d, axis=-1, keepdims=True)
     rf = d * np.array([1, 1, -1], f32)
-    sheen = _refl(rf, sd, .10, .22) * ok
+    sheen = _refl(rf, sd, P.get('sheen_sh', .10), P.get('sheen_sv', .22)) * ok
     base = base + (sheen * .55)[..., None] * (rgb(P['glint']) - base)
     # a little sky in the far water
-    base = base + (smooth(.75, 1., q) * .12)[..., None] * (rgb(P['sky'][-1][1]) - base)
+    base = base + (smooth(.75, 1., q) * P.get('sky_refl', .12))[..., None] * (rgb(P['sky'][-1][1]) - base)
     r = np.random.default_rng(seed)
     cv = Canvas(h, w, img=base.copy())
     ys = np.nonzero(ok.any(1))[0]
@@ -204,13 +207,13 @@ class SeaFX:
         self.drift = np.array(rh) * dx * (1.2 + 2.0 * st)      # m/s along the surface
         # glitter: samples where the reflected view ray meets the sun
         g = int(glints)
-        Dg = 30 + 6000 * r.uniform(0, 1, g) ** 2.3
+        Dg = 12 + 6000 * r.uniform(0, 1, g) ** 2.6
         sh = sd[:2] / (np.linalg.norm(sd[:2]) + 1e-9)
         a0 = math.atan2(sh @ rh, sh @ fh)
         Xg = Dg * math.tan(np.clip(a0, -1.2, 1.2)) + r.normal(0, 1, g) * (2 + Dg * .14)
         Q = np.c_[cam.eye[0] + fh[0] * Dg + rh[0] * Xg, cam.eye[1] + fh[1] * Dg + rh[1] * Xg, np.zeros(g)]
         dv = Q - cam.eye; dv /= np.linalg.norm(dv, axis=-1, keepdims=True)
-        pr = _refl(dv * np.array([1, 1, -1]), sd, .09, .20)
+        pr = _refl(dv * np.array([1, 1, -1]), sd, P.get('sheen_sh', .10) * .9, P.get('sheen_sv', .22) * .9)
         keep = r.random(g) < pr * 1.4
         Q = Q[keep]
         xy, z = cam.project(Q)
@@ -359,14 +362,15 @@ class BoatRun:
                 P.append(np.vstack([S[0], (S[0] + S[1]) / 2, S[1], (S[1] + S[2]) / 2, S[2]]) + np.array([self.ox, self.oy]))
                 WD.append(max(.6, float(cam.f / z[1]) * (.18 + .03 * a) * .6))
                 OP.append(float(np.exp(-a / 4.0) * .8))
-        for i, a in enumerate(ages[:30]):
+        for i, a in enumerate(ages[:22]):
+            if r.random() < .35: continue                     # the churned water behind the stern: broken dabs, not a rope
             X, Y = self.at(t - a); X -= dx * 4.6; Y -= dy * 4.6
-            q = np.array([[X - dx * .9, Y - dy * .9, 0], [X, Y, 0], [X + dx * .9, Y + dy * .9, 0]])
+            q = np.array([[X - dx * .7, Y - dy * .7, 0], [X, Y, 0], [X + dx * .7, Y + dy * .7, 0]])
             S, z = cam.project(q)
             if (z < 2).any(): continue
             P.append(np.vstack([S[0], (S[0] + S[1]) / 2, S[1], (S[1] + S[2]) / 2, S[2]]) + np.array([self.ox, self.oy]))
-            WD.append(max(.6, float(cam.f / z[1]) * (.5 + .06 * a)))
-            OP.append(float(np.exp(-a / 1.8) * .6))
+            WD.append(max(.6, float(cam.f / z[1]) * (.35 + .05 * a)))
+            OP.append(float(np.exp(-a / 1.1) * .55))
         if not P: return img
         P = np.array(P, f32)
         x0, y0 = int(max(0, P[..., 0].min() - 10)), int(max(0, P[..., 1].min() - 10))
@@ -420,3 +424,140 @@ def puff(img, x, y, s, a, seed):
     cv.strokes(P, R * r.uniform(.5, .8, n), rgb('#fffaf2'), op=op * r.uniform(.5, .9, n), seed=seed, shape='round', bristle=.03)
     img[y0:y1, x0:x1] = comp.over(img[y0:y1, x0:x1], cv.layer())
     return img
+
+
+# ------------------------------------------------------------------ the island seen from the sea (s11, s17)
+RPAL = {
+    'day': dict(rock=['#3e4058', '#50526a', '#64667c', '#7a7a8e', '#90909e', '#a8a6ae', '#c4bfc0', '#e0dad2'],
+                wet='#3a3e58', weed='#4e5a56', grass=['#4a5650', '#5c6a5a', '#728262', '#8c9a70', '#aab488'],
+                thrift=['#8a5a74', '#a86e88', '#c48ca0', '#dcaab8', '#f0ccd2'], foam='#f4f8ff', lichen='#b8a878'),
+    'sunset': dict(rock=['#2e2440', '#3c2e4e', '#4c385a', '#5e4464', '#76546c', '#946a74', '#b8847c', '#dca88c'],
+                   wet='#2a2240', weed='#3a3448', grass=['#3a3046', '#4a3e50', '#5e4e5a', '#7a6262', '#9a7c6e'],
+                   thrift=['#6a3e5a', '#844c66', '#a06276', '#bc7e88', '#d8a2a0'], foam='#ffe6d0', lichen='#a07a6a'),
+}
+ISLE_AT = (16.0, 118.0, 5.6)          # the tower foot on the island's plateau (The Lighthouse Keeper s1)
+
+
+class IslandView:
+    """sky, sea, the island with the tower (lamp off, lens parked) seen from out on the water.  The eye is at `eye`
+    (world m), looking level along azimuth `look` (deg), the horizon at screen y=hz.  Plates are cached.
+
+      V = IslandView('s17', 'a', 'sunset', eye, look, focal, hz, sun_off, ...); V.build()
+      img = V.frame(f, z, (cx, cy))          # the backdrop (sky, sea, island, tower) after a 2-D push of z around (cx, cy)
+    """
+
+    def __init__(self, key, name, tod, eye, look, focal, hz, sun_off, sun_alt=None, ver='v1', banks=(), sky_seed=5,
+                 caps=1.0, tower_pal=None):
+        import world
+        self.key, self.name, self.tod, self.ver = key, name, tod, ver
+        self.look, self.hz, self.banks, self.sky_seed, self.caps = look, hz, banks, sky_seed, caps
+        y = math.radians(look)
+        self.cam = Camera3D(np.asarray(eye, float), np.asarray(eye, float) + np.array([math.cos(y), math.sin(y), 0.]), focal=focal, cy=hz)
+        alt = world.SUN[key]['alt'] if sun_alt is None else sun_alt
+        self.sd = sun_dir(look + sun_off, alt)
+        (sx, sy), _ = self.cam.project(self.cam.eye + self.sd * 1e4)
+        self.sun = (float(sx), float(sy))
+        self.light = self.sd * np.array([1, 1, .6]) + np.array([0, 0, .25 if tod != 'day' else .45])
+        self.tower_pal = tower_pal
+        self.at = ISLE_AT
+
+    def _cached(self, part, fn):
+        import os
+        from lp import cache_path
+        p = cache_path(f'rs_{self.key}_{self.name}_{part}_{self.ver}.npy')
+        if os.path.exists(p): return np.load(p).astype(f32)
+        a = np.asarray(fn(), f32)
+        np.save(p + '.tmp.npy', a.astype(np.float16)); os.replace(p + '.tmp.npy', p)
+        return np.load(p).astype(f32)
+
+    def build(self):
+        import island, lighthouse as lh
+        cam = self.cam
+
+        def far():
+            sky = sky_plate(H, W, self.hz, self.sun, self.tod, seed=self.sky_seed, banks=self.banks, sun_r=34.)
+            sea, info = sea_plate(cam, self.tod, self.sd, seed=self.sky_seed + 6, sky=sky)
+            return np.dstack([sea, np.minimum(info['D'], 9000.) / 9000., info['ok']])
+        F = self._cached('far', far)
+        self.base, self.D, self.ok = F[..., :3].copy(), F[..., 3] * 9000., F[..., 4].copy()
+        del F
+
+        def mid():
+            r = np.random.default_rng(3)
+            rocks = island.layout(self.at, r)
+            Li, info = island.paint_rocks(cam, rocks, RPAL[self.tod], light=self.light, seed=3, wet=.35)
+            Li = island.slabs(Li, RPAL[self.tod], 34, size=.5, side=-1)
+            Lt = lh.paint_tower(cam, self.tower_pal, 0.0, self.at, light=self.light, snow=0.0)
+            al = Li[..., 3] > .5
+            bot = np.where(al.any(0), H - 1 - np.argmax(al[::-1], 0), -1)
+            segs = [(P, z) for (P, z) in info['foam'] if bot[int(np.clip(P.mean(0)[0], 0, W - 1))] - P.mean(0)[1] < 8]
+            fo = _isle_foam(segs)
+            mid = Lt + Li * (1 - Lt[..., 3:4])
+            return np.dstack([mid, Lt[..., 3], fo])
+        Mx = self._cached('mid', mid)
+        self.mid, self.towa, self.foam = Mx[..., :4].copy(), Mx[..., 4].copy(), Mx[..., 5].copy()
+        del Mx
+        import world
+        self.fx = SeaFX(cam, self.tod, self.sd, world.WIND[self.key], seed=self.sky_seed + 11, cap_k=self.caps)
+        self.top = tuple(float(v) for v in cam.project(lh.top_world(self.at)[None])[0][0])
+        self.lamp = tuple(float(v) for v in cam.project(lh.lamp_world(self.at)[None])[0][0])
+        self.foot = tuple(float(v) for v in cam.project(np.asarray(self.at, float)[None])[0][0])
+
+    @staticmethod
+    def warp(img, z, c, interp=cv2.INTER_LINEAR):
+        cx, cy = c
+        M = np.float32([[1 / z, 0, cx - cx / z], [0, 1 / z, cy - cy / z]])
+        return cv2.warpAffine(img, M, (W, H), flags=interp | cv2.WARP_INVERSE_MAP, borderMode=cv2.BORDER_REFLECT_101)
+
+    @staticmethod
+    def xf(p, z, c):
+        return (c[0] + (p[0] - c[0]) * z, c[1] + (p[1] - c[1]) * z)
+
+    def frame(self, f, z=1.0, c=(W / 2, H / 2), zf=None):
+        """sky, sea (a slow irregular swell, the glitter, the whitecaps), the island and the tower"""
+        t = f / FPS
+        base = self.base.copy()
+        y0 = max(0, int(self.hz) - 2)
+        D = self.D[y0:]
+        ph = 2 * np.pi * (D / 52. + t / 9.5) + 1.3 * np.sin(D / 23. + 1.1)
+        sw = np.sin(ph) * np.clip(60. / (D + 1e-3), .2, 1)
+        base[y0:] *= (1 + .04 * sw * self.ok[y0:])[..., None]
+        base = self.fx.draw(base, f, mask=self.ok)
+        img = self.warp(base, zf or z, c)
+        img = comp.over(img, self.warp(self.mid, z, c))
+        fo = self.warp(self.foam, z, c)
+        pulse = .5 + .5 * np.sin(t * 2 * np.pi / 6.5)
+        img = img + (fo * (.45 + .4 * pulse))[..., None] * (rgb(RPAL[self.tod]['foam']) - img) * .75
+        return img
+
+    def tower_clip(self, z=1.0, c=(W / 2, H / 2)):
+        """M['tower_clip'](ox, oy, w, h) -> the tower's alpha in that window of the picture (for a gull passing behind)"""
+        T = self.warp(self.towa, z, c)
+
+        def clip(ox, oy, w, h):
+            ox, oy, w, h = int(ox), int(oy), int(w), int(h)
+            out = np.zeros((h, w), f32)
+            x0, y0, x1, y1 = max(ox, 0), max(oy, 0), min(ox + w, W), min(oy + h, H)
+            if x1 > x0 and y1 > y0: out[y0 - oy:y1 - oy, x0 - ox:x1 - ox] = T[y0:y1, x0:x1]
+            return out
+        return clip
+
+
+def _isle_foam(segs, k=240.):
+    """lace of foam where the rock meets the water (after The Lighthouse Keeper s1)"""
+    r = np.random.default_rng(17)
+    cv = Canvas(H, W, layer=True, color='#ffffff')
+    P = []; WD = []; OP = []
+    for (Q, z) in segs:
+        a, b = Q[0], Q[1]
+        L = np.hypot(*(b - a))
+        w = max(.7, k / z)
+        for i in range(int(L / (w * 3)) + 1):
+            u = r.uniform(0, 1); l = r.uniform(2.5, 7) * w
+            c = a + (b - a) * u + r.normal(0, w * .4, 2) * [1, .5] + np.array([0, abs(r.normal(0, w * 1.4))])
+            d = (b - a) / (L + 1e-6)
+            P.append(np.stack([c + d * l * t + [0, r.normal(0, w * .15)] for t in np.linspace(-.5, .5, 4)]))
+            WD.append(w * r.uniform(.4, 1.0)); OP.append(r.uniform(.25, .75))
+    if P:
+        cv.strokes(np.array(P, f32), np.array(WD), np.ones(3, f32), op=np.array(OP), dry=.3, seed=3, shape='round', bristle=.05)
+    return cv.a

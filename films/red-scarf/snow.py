@@ -103,12 +103,12 @@ class Fall:
             out.append(m)
         return out
 
-    def draw(self, img, f, glow=None, amt=1.0, col=FLAKE, behind=None):
+    def draw(self, img, f, glow=None, amt=1.0, col=FLAKE, behind=None, near_op=1.0):
         """composite the flakes.  glow: (h, w, 3) light added to a flake (a lamp, a beam); behind: optional (h, w) 0..1
         where the far and mid flakes are hidden (a foreground rock in front of the air)"""
         far, mid, near = self.masks(f)
         c = rgb(col) if isinstance(col, str) else np.asarray(col, f32)
-        for k, (m, op) in enumerate(((far, .55), (mid, .85), (near, .70))):
+        for k, (m, op) in enumerate(((far, .55), (mid, .85), (near, .55 * near_op))):
             a = m * op * amt
             if behind is not None and k < 2:
                 a = a * (1 - behind)
@@ -118,7 +118,7 @@ class Fall:
 
 
 # ================================================================= snow lying on rocks
-def caps(cam, rocks, light, key='s1', seed=1, drape=(.10, .34), sizes=(5.0, 2.5), thick=2.6, gouache=True, grain=1.0):
+def caps(cam, rocks, light, key='s1', seed=1, drape=(.10, .34), sizes=(5.0, 2.5), thick=2.6, gouache=True, grain=1.0, gain=1.0, skirt=0.0, vmax=1.0):
     """Soft heaps of snow on a list of island.prism rocks, as a premultiplied (H, W, 4) layer to lay over the painted
     rocks.  Each cap is raised above the rock's top (thickness from world.SNOW_DEPTH[key], exaggerated `thick` times
     the way a painter would), overhangs its edge a little, and drapes down the faces toward the camera to a soft, lumpy
@@ -133,6 +133,8 @@ def caps(cam, rocks, light, key='s1', seed=1, drape=(.10, .34), sizes=(5.0, 2.5)
     lab = np.zeros((cam.h, cam.w), np.int32)
     k = [0]
     S = lambda P: cam.project(np.asarray(P, float))[0]
+
+    val = lambda n_, L_: min(vmax, .24 + (value(n_, L_) - .24) * gain)
 
     def fill(P, col, a=1.0):
         P = np.asarray(P, float)
@@ -151,9 +153,9 @@ def caps(cam, rocks, light, key='s1', seed=1, drape=(.10, .34), sizes=(5.0, 2.5)
         c.ctx.set_operator(cairo.OPERATOR_CLEAR); c.fill(hull, '#000000'); c.ctx.set_operator(cairo.OPERATOR_OVER)
         cv2.fillPoly(lab, [np.round(hull * 8).astype(np.int32)], 0, cv2.LINE_8, 3)
         n = len(t)
-        hgt = max(.2, q['z1'] - q['z0'])
+        hgt = max(.06, q['z1'] - q['z0'])
         size = float(np.mean(np.linalg.norm(t[:, :2] - q['c'][:2], axis=1)))
-        th = min(depth, .30 * hgt + .04) * (1 + .3 * min(1, size / 2.5))
+        th = min(depth, .25 * hgt + .025) * (1 + .3 * min(1, size / 2.5))
         out = (t[:, :2] - q['c'][:2]); out = out / (np.linalg.norm(out, axis=1, keepdims=True) + 1e-9)
         outv = np.c_[out, np.zeros(n)]
         # the snow's top: the rock's top ring pulled in a little at the corners, raised, and rounded
@@ -165,46 +167,73 @@ def caps(cam, rocks, light, key='s1', seed=1, drape=(.10, .34), sizes=(5.0, 2.5)
         for i in range(n):
             j = (i + 1) % n
             for w_ in np.linspace(0, 1, m, endpoint=False):
-                ring.append(tr[i] + (tr[j] - tr[i]) * w_ + up * th * .35 * math.sin(math.pi * w_) * r.uniform(.3, 1.0))
+                ring.append(tr[i] + (tr[j] - tr[i]) * w_ + up * th * .16 * math.sin(math.pi * w_) * r.uniform(.3, 1.0))
         ring = np.array(ring)
         TP = spl(S(ring), closed=True, n=3)
         pxm = float(cam.scale(q['c']))
-        # drape: on the faces toward us, a lumpy hem a short way down the rock
+        # drape: on the faces toward us, a lumpy hem a short way down the rock.  One soft body of snow in three
+        # tones -- a pale shoulder where it rounds over, the face, a deeper band where it curls under at the hem --
+        # the same on every face, so the rock's facets never show through as facets of the snow
         u = r.uniform(*drape, n)
         u = .5 * u + .25 * (np.roll(u, 1) + np.roll(u, -1))
         dv = t + (b - t) * u[:, None] + outv * th * .12
+        vis = []
         for i in range(n):
             j = (i + 1) % n
             mid = (t[i] + t[j]) / 2
             nf = np.cross(t[j] - t[i], up); nf = nf / (np.linalg.norm(nf) + 1e-9)
             if nf[:2] @ (mid[:2] - q['c'][:2]) < 0: nf = -nf
-            if (E - mid) @ nf <= 0: continue
-            s_ = np.linspace(0, 1, 7)
-            hem = [dv[i] + (dv[j] - dv[i]) * w_ + up * hgt * .07 * math.sin(w_ * math.pi * r.uniform(.8, 2.2) + r.uniform(0, 6)) for w_ in s_]
-            top = [tr[i] + (tr[j] - tr[i]) * w_ for w_ in s_[::-1]]
-            P = spl(S(np.array(hem + top)), closed=True, n=3)
-            vd = value(nf * .85 + up * .25, Ld) - .14 + .1 * max(0., float(nf @ Ld))
-            fill(P, pick(vd, r))
-            # deeper toward the hem, where the heap curls under (a soft second tone, not a gradient)
-            hm = np.array(hem); tp = np.array(top[::-1])
-            band = [hm[x] + (tp[x] - hm[x]) * (.42 + .12 * math.sin(x * 1.7 + i)) for x in range(len(hm))]
-            c.clip(P); c.fill(spl(S(np.array(hem + band[::-1])), closed=True, n=3), pick(vd - .12, r), .6); c.unclip()
-            hp = S(np.array(hem))
-            c.line(hp + [0, max(.6, pxm * th * .10)], max(.6, pxm * th * .16), pick(.05, r), (.3, .3), .2, seed=k[0], alpha=.5)
+            if (E - mid) @ nf > 0: vis.append((i, nf))
+        if vis:
+            nav = np.mean([v_[1] for v_ in vis], 0); nav = nav / (np.linalg.norm(nav) + 1e-9)
+            vd = val(nav * .85 + up * .3, Ld) - .10 + .08 * max(0., float(nav @ Ld))
+            cf, cs, cd = pick(vd, r, .01), pick(vd + .07, r, .01), pick(vd - .11, r, .01)
+            hems = {}
+            for i, nf in vis:
+                j = (i + 1) % n
+                s_ = np.linspace(-.03, 1.03, 8)
+                hems[i] = [dv[i] + (dv[j] - dv[i]) * w_ + up * hgt * .05 * math.sin(math.pi * w_) * r.uniform(-1, 1) for w_ in s_]
+            for i, nf in vis:
+                j = (i + 1) % n
+                s_ = np.linspace(-.03, 1.03, 8)
+                hem = hems[i]
+                top = [tr[i] + (tr[j] - tr[i]) * w_ for w_ in s_[::-1]]
+                P = spl(S(np.array(hem + top)), closed=True, n=3)
+                fill(P, cf)
+                hm = np.array(hem); tp = np.array(top[::-1])
+                c.clip(P)
+                band = [hm[x] + (tp[x] - hm[x]) * (.40 + .10 * math.sin(x * 1.7 + i)) for x in range(len(hm))]
+                c.fill(spl(S(np.array(hem + band[::-1])), closed=True, n=3), cd, .55)
+                sho = [hm[x] + (tp[x] - hm[x]) * (.78 + .06 * math.sin(x * 2.3 + i)) for x in range(len(hm))]
+                c.fill(spl(S(np.array(sho + top)), closed=True, n=3), cs, .6)
+                c.unclip()
+        # a drift banked against the foot of the rock on the sides toward us: it settles the rock into the snow
+        if skirt > 0:
+            vis = [i for i in range(n) if (E - b[i]) @ outv[i] > 0]
+            if len(vis) >= 2:
+                vis = sorted(vis, key=lambda i: S(b[i])[0])
+                for i0, i1 in zip(vis[:-1], vis[1:]):
+                    if abs(i0 - i1) not in (1, n - 1): continue
+                    s_ = np.linspace(0, 1, 6)
+                    hh = depth / thick * skirt * (1.2 + .8 * r.random())
+                    lowp = [b[i0] + (b[i1] - b[i0]) * w_ + (outv[i0] + outv[i1]) * .5 * hh * 1.4 for w_ in s_]
+                    hip = [b[i0] + (b[i1] - b[i0]) * w_ + up * hh * (1 + .5 * math.sin(math.pi * w_) * r.uniform(-.5, 1)) for w_ in s_[::-1]]
+                    P = spl(S(np.array(lowp + hip)), closed=True, n=3)
+                    fill(P, pick(val(up * .5 + outv[i0] * .5, Ld) - .08, r))
         # the top: a pillow in two tones, the side toward the light paler (a soft cel edge, not facets)
-        fill(TP, pick(value(up * .8 + np.array([-Ld[0], -Ld[1], 0]) * .5, Ld) + .02, r))
+        fill(TP, pick(val(up * .8 + np.array([-Ld[0], -Ld[1], 0]) * .5, Ld) + .02, r))
         c.clip(TP)
         ext = np.ptp(TP, axis=0)
         sh = np.array([Lsx * ext[0] * .22, Lsy * ext[1] * .30 - ext[1] * .08])
         lit = TP * np.array([.9, .85]) + TP.mean(0) * np.array([.1, .15]) + sh
-        c.fill(lit, pick(value(up, Ld) + .10, r), .9)
+        c.fill(lit, pick(val(up, Ld) + .07, r), .9)
         c.unclip()
         # the front lip of the top, catching the light
         o = np.argsort(TP[:, 0])
         front = TP[TP[:, 1] > np.interp(TP[:, 0], TP[o, 0], TP[o, 1]) - 1e-3]
         if len(front) > 3:
             front = front[np.argsort(front[:, 0])]
-            c.line(front[::2], max(.6, pxm * th * .10), pick(.88, r), (.4, .4), .3, seed=k[0] + 7, alpha=.35)
+            c.line(front[::2], max(.6, pxm * th * .10), pick(min(.88, vmax + .12), r), (.4, .4), .3, seed=k[0] + 7, alpha=.35)
     rgba = c.rgba()
     a = rgba[..., 3]
     col = rgba[..., :3] / np.maximum(a[..., None], 1e-4)
