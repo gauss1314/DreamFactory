@@ -322,20 +322,36 @@ def cmd_frames(a):
         index.append(entry)
     strips = []
     if a.strips:
-        # Motion can't be judged from single frames: for every shot, two seconds from its middle at six
-        # frames a second, tiled in order, so a reviewer sees what turns, sways or travels, and how fast.
+        # Motion can't be judged from single frames: runs of frames at six a second, tiled in order, so a
+        # reviewer sees what turns, sways or travels, and how fast.  The runs sit where the shot's declared
+        # events are (from half a second before to two after: the action answers the event), because
+        # that's where the acting is; a shot without events gets two seconds from its middle.
         for k, sp in enumerate(spans):
             S = make_shot(sp)
             S.setup()
-            mid = sp['n'] // 2
-            fs = [f for f in range(mid - 24, mid + 24, 4) if 0 <= f < sp['n']]
-            tiles = [cv2.resize(finished(S, f), (512, 288), interpolation=cv2.INTER_AREA) for f in fs]
-            while len(tiles) % 4:
-                tiles.append(np.zeros_like(tiles[0]))
-            rows = [np.hstack(tiles[i:i + 4]) for i in range(0, len(tiles), 4)]
-            name = f"strip-{sp['scene']['id']}.jpg"
-            cv2.imwrite(os.path.join(a.out, name), cv2.cvtColor(np.vstack(rows), cv2.COLOR_RGB2BGR), [cv2.IMWRITE_JPEG_QUALITY, 85])
-            strips.append(dict(file=name, shot=sp['scene']['id'], t0=sp['start'] + fs[0] / FPS, t1=sp['start'] + fs[-1] / FPS, step=4 / FPS))
+            n, sid = sp['n'], sp['scene']['id']
+            ev = []
+            for v in (sp['scene'].get('events') or {}).values():
+                ev += [float(x) for x in (v if isinstance(v, list) else [v]) if isinstance(x, (int, float))]
+            wins = sorted((max(0, int((e - .5) * FPS)), min(n, int((e + 2.0) * FPS))) for e in ev if 0 <= e < n / FPS)
+            if not wins:
+                wins = [(max(0, n // 2 - 24), min(n, n // 2 + 24))]
+            merged = []
+            for w in wins:
+                if merged and w[0] <= merged[-1][1]:
+                    merged[-1] = (merged[-1][0], max(merged[-1][1], w[1]))
+                else:
+                    merged.append(w)
+            for j, (f0, f1) in enumerate(merged, 1):
+                step = max(4, 4 * -(-(f1 - f0) // (4 * 24)))       # at most 24 tiles a run
+                fs = list(range(f0, f1, step))
+                tiles = [cv2.resize(finished(S, f), (512, 288), interpolation=cv2.INTER_AREA) for f in fs]
+                while len(tiles) % 4:
+                    tiles.append(np.zeros_like(tiles[0]))
+                rows = [np.hstack(tiles[i:i + 4]) for i in range(0, len(tiles), 4)]
+                name = f"strip-{sid}.jpg" if len(merged) == 1 else f"strip-{sid}-{j}.jpg"
+                cv2.imwrite(os.path.join(a.out, name), cv2.cvtColor(np.vstack(rows), cv2.COLOR_RGB2BGR), [cv2.IMWRITE_JPEG_QUALITY, 85])
+                strips.append(dict(file=name, shot=sid, t0=sp['start'] + fs[0] / FPS, t1=sp['start'] + fs[-1] / FPS, step=step / FPS))
     with open(os.path.join(a.out, 'index.json'), 'w') as fh:
         json.dump(dict(frames=index, strips=strips), fh, ensure_ascii=False)
 
