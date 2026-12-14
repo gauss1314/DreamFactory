@@ -700,7 +700,10 @@ def scarf_loose_piece(P, V, geo, wind=(0.0, 0.0), t=0.0, reach=None, slack=0.0):
             m2 = m2 * (1 - a_) + tgt * a_
             e = [kn, m1, mid * a_ + m1 * (1 - a_), m2]
         ends.append(e)
-        prims.append(Sweep(e, list(np.linspace(3.0, 4.0, len(e))), O.mat_scarf, fr_b, n=5))
+        # a streaming end is knitted cloth pulled out flat by the wind: thinner than the hanging ends, widening a
+        # little toward the fringe where it flutters
+        rads = list(np.linspace(3.0, 4.0, len(e))) if len(e) < 4 or reach is not None else [3.0, 2.4, 2.0, 2.6]
+        prims.append(Sweep(e, rads, O.mat_scarf, fr_b, n=5))
     prims.append(Ell(kn, (4.2, 4.0, 4.0), None, O.mat_scarf, fr_b))
     pc = Piece('scarf', prims, 'scarf', k=1.4, lifts=4, kz=4.0)
     pc.arcs, pc.ends, pc.R0 = arcs, ends, rr
