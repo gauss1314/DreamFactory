@@ -605,30 +605,49 @@ def act_s16(f, M):
     t_ = f / FPS
     rise, cry = world.ev('s16', 'rise'), world.ev('s16', 'cry')
     k0 = k_of(M, 1.06)                          # a little bigger than in the crevice: it has grown
-    ry = rail_y(M, 1000.0) if 'rail_top' in M else 780.0
-    # below the rail -> over it at `rise` -> up into the gold sky; the long call while gliding; then up and away
-    ks = [(0.0, (1000.0, 1360.0)), (rise - .5, (1000.0, 1300.0)), (rise, (1010.0, ry - 40)), (2.6, (940.0, ry - 95)), (cry - .3, (860.0, 300.0)),
-          (cry + 1.6, (760.0, 290.0)), (7.0, (600.0, 230.0)), (10.0, (330.0, 120.0))]
+    pan = M.get('pan', 0.0)
+    pan = float(pan(f) if callable(pan) else pan)
+    # the rail's height before the tilt: the path is written in the picture as it stands at `rise`, then lifted with
+    # the tilt, so the bird climbs in the frame while the frame itself climbs (the rail sinks out of the bottom)
+    ry = (rail_y(M, 1000.0) if 'rail_top' in M else 780.0) - pan
+    # below the rail -> over it at `rise` -> a steady climb, wingbeat by wingbeat, up the gold sky -> the long call
+    # while gliding -> up and away, smaller
+    ks = [(0.0, (1000.0, 1360.0)), (rise - .5, (1000.0, 1300.0)), (rise, (1010.0, ry - 40)), (2.0, (975.0, ry - 110)),
+          (3.0, (920.0, ry - 185)), (cry - .3, (872.0, ry - 230)), (cry + 1.6, (760.0, ry - 270)), (7.0, (620.0, ry - 300)),
+          (10.0, (360.0, ry - 350))]
     pos = np.array(keys(t_, ks, e=lambda x: x))
     scale = keys(t_, [(0.0, 1.0), (cry, .9), (7.0, .7), (10.0, .45)], e=lambda x: x)
     k = k0 * scale
     glide = seg(t_, cry - .5, cry - .2) * (1 - seg(t_, cry + 1.4, cry + 1.8))
-    w, lift = flap_at(f, 3.0, power=1.0)
+    # climbing: quicker, deeper strokes; each downstroke is a small lift (the climb is the sum of them)
+    climb = seg(t_, rise - .3, rise + .2) * (1 - seg(t_, cry - .6, cry - .2))
+    w, lift = flap_at(f, 3.0 + .6 * climb, power=1.0 + .25 * climb)
     wg = dict(spread=1.0, roll=.15, bend=.18, sweep=.05)
     ww = {k_: w[k_] * (1 - glide) + wg.get(k_, 0.0) * glide for k_ in wg}
-    P = G.pose(body=(0.0, 30.0, 0.0), pitch=.35 - .15 * glide, tuck=1.0, head=(18.0, 62.0, 0.0), hpitch=.15, tailfan=.5)
+    P = G.pose(body=(0.0, 30.0, 0.0), pitch=.35 + .12 * climb - .15 * glide, tuck=1.0, head=(18.0, 62.0, 0.0), hpitch=.15, tailfan=.5)
     P = with_wings(P, ww)
+    # the far wing is seen from below and behind, never edge-on: a touch more twist shows its whole underside
+    P['wL_twist'] = P.get('wL_twist', 0.0) + .35
     if cry <= t_ < cry + 1.2:
         P['gape'] = 1.0; P['hpitch'] = .38; P['head'] = (23.0, 62.0, 0.0)
     lift = lift * (1 - glide)
-    V = G.view_at(np.array(P['body']), pos[0], pos[1] - lift * k, k, yaw=math.pi - .55, tilt=-.35)
+    V = G.view_at(np.array(P['body']), pos[0], pos[1] - lift * k, k, yaw=math.pi - S16_VIEW[0], tilt=S16_VIEW[1])
     ground = M.get('ground', 1060)
-    # against the low sun it must still read as *our* juvenile, not one of the white adults of s17: the half-tone is
-    # pushed into a deep warm brown so the shape goes dark and mottled, the gold only on its edges
-    return Perf(V, P, gx=pos[0], gy=ground, air=ground - pos[1], env=juvenile_backlit('s16', M))
+    return Perf(V, P, gx=pos[0], gy=ground, air=ground - pos[1], env=juvenile_against_sun('s16', M))
 
 
-# ================================================================== s17: round the tower and into the flock
+S16_VIEW = (-.42, -.5)     # seen from behind and below as it climbs away: both wings spread either side of the body
+
+
+def juvenile_against_sun(key, M):
+    """s16: the low sun behind it, but still our grey-brown juvenile, not a black cut-out: a warm brown half-tone that
+    keeps the pale belly and head lighter than the mottled back, the sun showing warm through the spread flight
+    feathers (the underwing goes amber), and a gold edge.  The shot darkens the bird further after drawing it."""
+    env = env_for(key, M, dark=.30, front=-.12, rim=1.7, amb='#9a7058')
+    env.pal.update(under='#e8b47c', under_sh='#b47c54', pale='#dcc8b0', pale_sh='#a88c78', edge='#e8d0b0', edge_sh='#b89878')
+    return env
+
+
 def act_s17(f, M):
     t_ = f / FPS
     tx, ty = M.get('tower_top', (1600, 300))
