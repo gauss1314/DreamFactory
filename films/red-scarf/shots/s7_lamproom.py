@@ -20,6 +20,7 @@ DRUM = (1.90, .42, .20, .62)                    # the red drum (lamproom.PROPS):
 _A = math.radians(-140)
 OTTER_AT = np.array([.37 * math.cos(_A), .37 * math.sin(_A), LR.LEDGE[1]])     # standing on the service ring
 DRUM_AZ = math.atan2(DRUM[1], DRUM[0])          # the drum's bearing from the flame
+EYE_AZ = math.atan2(_CAM.eye[1], _CAM.eye[0])   # the camera's bearing from the flame
 
 
 def _px(p):
@@ -102,7 +103,8 @@ class Shot:
         Lt = R.light(lamp=fl, rot=rot, amb=1.0, moon=.75, moon_col='#8090d0', beams=.55)
         img = R.render(Lt) * self.brush        # the room painted again in gouache: the brushwork stays, the light moves
         self.shadow(img, f, fl)
-        R.lamp.draw(img, f, rot=rot, lit=.95 * fl, flame=1.0, glow=fl)
+        # facing us, the bull's-eye blazes (the same smooth bump as the air round it)
+        R.lamp.draw(img, f, rot=rot, lit=.95 * fl, flame=1.0, glow=fl, bloom=.6 * self.facing(f))
         img = self.air(img, f, fl)
         for who in self.M['order']:
             img = self.act(img, who, f)
@@ -157,15 +159,43 @@ class Shot:
         img = comp.screen(img, self.shafts(f)[..., None] * rgb('#ffcf88') * .30)
         return img
 
+    def facing(self, f):
+        """0..1, a smooth bump in angle: how squarely a bull's-eye looks at the camera at frame f.
+        Gaussian in the angle between the nearer beam's axis and the camera (sigma .16 rad, about 5 frames),
+        so the flash rises and falls over some ten frames like a real lighthouse flash."""
+        rot = world.lens_angle(KEY, f)
+        dd = (rot + math.pi / 2 - EYE_AZ + math.pi / 2) % math.pi - math.pi / 2
+        return math.exp(-(dd / .16) ** 2)
+
     def shafts(self, f):
-        """the two beams in the air of the room, from the lens out to the glass: soft cones that turn with the lens"""
+        """the two beams in the air of the room, from the lens out to the glass: soft cones that turn with the lens.
+        A cone is cut short where it would pass too near the camera (its length moves smoothly with the angle), and
+        fades as it swings round to look at us; then the camera stands in the beam, and the air round the lens
+        glows instead, rising and falling smoothly with the angle (self.facing)."""
         rot = world.lens_angle(KEY, f)
         m = np.zeros((H // 4, W // 4), f32)
+        eye = _CAM.eye
         for az in (rot + math.pi / 2, rot + 3 * math.pi / 2):
-            pts, ws = [], []
-            for r in np.linspace(.30, LR.R_WALL, 9):
+            c, s_ = math.cos(az), math.sin(az)
+            # off-axis angle of the camera from this beam: the cone fades smoothly as it comes round to us
+            da = abs((az - EYE_AZ + math.pi) % (2 * math.pi) - math.pi)
+            wc = 1 - math.exp(-(da / .45) ** 2)
+            if wc < .01: continue
+            # length: stop the cone before its axis comes within 1.0 m of the camera
+            ax = np.array([c, s_, 0.])
+            rel = eye - LR.FLAME
+            along = float(rel @ ax); perp = float(np.linalg.norm(rel - along * ax))
+            # (eased in as the axis swings within 1.3 m of the eye, so the length never jumps)
+            r_in = min(LR.R_WALL, max(.45, along - math.sqrt(max(1.0 - perp * perp, 0))))
+            e = min(1., max(0., (1.3 - perp) / .4)); e = e * e * (3 - 2 * e) if along > 0 else 0.
+            r_end = LR.R_WALL - (LR.R_WALL - r_in) * e
+            # and before it comes near the camera's own plane (else its corners fly off the frame edge)
+            z0 = float(_CAM.cam(LR.FLAME)[2]); dz = float(_CAM.cam(LR.FLAME + ax)[2]) - z0
+            if dz < 0:
+                r_end = max(.45, min(r_end, (z0 - .9) / -dz))
+            pts = []
+            for r in np.linspace(.30, r_end, 9):
                 w = .07 + .10 * r
-                c, s_ = math.cos(az), math.sin(az)
                 for u, v in ((-w, -w), (w, -w), (w, w), (-w, w)):
                     pts.append((r * c - u * s_, r * s_ + u * c, LR.FLAME[2] + v))
             q, z = _CAM.project(np.array(pts, float))
@@ -175,13 +205,19 @@ class Shot:
             if np.abs(q).max() > 4 * W: q = np.clip(q, -2 * W, 2 * W)
             lay = np.zeros_like(m)
             cv2.fillPoly(lay, [cv2.convexHull(np.round(q).astype(np.int32))], 1.0, cv2.LINE_AA)
-            m = np.maximum(m, lay)
+            m = np.maximum(m, lay * wc)
         m = cv2.GaussianBlur(m, (0, 0), 6)
         m = cv2.resize(m, (W, H), interpolation=cv2.INTER_LINEAR)
         # fainter far from the flame: weigh by screen distance from the wick
         wx, wy = self.M['wick']
         yy, xx = np.ogrid[:H, :W]
-        return (m * np.exp(-(((xx - wx) / 1100.) ** 2 + ((yy - wy) / 700.) ** 2))).astype(f32)
+        m = m * np.exp(-(((xx - wx) / 1100.) ** 2 + ((yy - wy) / 700.) ** 2))
+        k = self.facing(f)
+        if k > .005:
+            # the camera in the beam: the air round the lens glows, a wide soft disc centred on the glass
+            r2 = ((xx - wx) / 820.) ** 2 + ((yy - wy + 30) / 680.) ** 2
+            m = np.maximum(m, (.55 * k * np.exp(-r2)).astype(f32))
+        return m.astype(f32)
 
     def dust(self, img, f):
         d = f // 2
