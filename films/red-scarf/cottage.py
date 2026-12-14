@@ -20,7 +20,7 @@ from lp.paint import rgb, mix, smooth, ramp, fbm, warp_by, repaint, Canvas, arcs
 from lp.cam import Camera3D, voronoi_crevice
 
 cv2.setNumThreads(2)
-VER = 'c12'
+VER = 'c13'
 
 # ------------------------------------------------------------------ the room
 X0, X1 = -1.9, 1.9          # left wall (stove), right wall (door)
@@ -527,26 +527,50 @@ def hangings(cam, mat, img):
         p = on(wall, [u, u + .001], [v, v - .02])
         if p is not None:
             c.line(p, 4, '#3a2a26', taper=(0, 0), seed=1)
-    # a hank of rope on a peg: loops hanging from it, each its own thick stroke, the twist of the strands, a binding
-    # round the neck.  The rope keeps its thickness in metres, so the close camera (s8) sees a thick rope.
+    # a hank of rope on a peg: the loops go over the peg, are gathered under it by a few turns of the rope's own end,
+    # and hang as long U's side by side (not one inside the other), each a thick laid rope with the lay of its strands
+    # showing; the end of the binding hangs free.  The rope keeps its thickness in metres, so s8, close, sees it thick.
     u0, v0 = -.05, 1.32
-    rw = max(3.6, .011 * float(np.ravel(cam.scale(np.array([[u0, Y1, v0]], float)))[0]))
+    sc0 = float(np.ravel(cam.scale(np.array([[u0, Y1, v0]], float)))[0])
+    rw = max(3.2, .015 * sc0)
     pv = v0 + .12
-    t = np.linspace(0, 2 * np.pi, 44)
-    sd = (1 - np.cos(t)) * .5                        # 0 at the peg, 1 at the bottom of the loop
-    for j in range(7):
-        a = .060 + .010 * j + .006 * math.sin(j * 2.1); b = .27 + .02 * math.sin(j * 1.3) + .008 * j
-        du = .012 * math.sin(j * 1.7)
-        # a teardrop: gathered at the peg, round where it hangs
-        p = on("front", u0 + du * sd + a * np.sin(t) * sd ** .55, pv - .005 - b * sd)
+
+    def rope(p, col, dark, seed, back=False):
+        """a laid rope along the pixel path p: dark edge, body, a lit crown, and the slanting lay of the strands"""
+        c.line(p, rw * 1.12, '#3a2a20', taper=(0, 0), seed=seed, alpha=1.)
+        c.line(p, rw * .84, dark if back else col, taper=(0, 0), seed=seed + 1, alpha=1.)
+        c.line(p + [-rw * .14, -rw * .10], rw * .30, '#ecd8a8' if not back else col, taper=(.1, .1), seed=seed + 2, alpha=.55)
+        if rw < 6: return
+        seg = np.diff(p, axis=0); L = np.hypot(seg[:, 0], seg[:, 1]); cum = np.r_[0, np.cumsum(L)]
+        for s_ in np.arange(rw * .6, cum[-1] - rw * .6, rw * .85):
+            i = int(np.searchsorted(cum, s_)) - 1; i = max(0, min(i, len(seg) - 1))
+            t = seg[i] / max(L[i], 1e-6); n = np.array([-t[1], t[0]])
+            q = p[i] + t * (s_ - cum[i])
+            tick = np.array([q - n * rw * .38 - t * rw * .22, q + n * rw * .38 + t * rw * .22])
+            c.line(tick, max(1.2, rw * .13), dark, taper=(.3, .3), seed=seed + 3, alpha=.8)
+
+    loops = [(-.010, .050, .300, 0), (.016, .056, .330, 1), (-.020, .062, .345, 2), (.006, .070, .360, 3),
+             (.022, .052, .315, 4), (-.004, .066, .375, 5)]
+    for (uc, a, bb, j) in loops:
+        d = np.linspace(0, bb - a, 26)
+        w = .010 + (a - .010) * np.clip(d / .17, 0, 1) ** 1.6 * (3 - 2 * np.clip(d / .17, 0, 1))
+        sway = .010 * math.sin(j * 1.9) * np.clip((d - .1) / .2, 0, 1)
+        th = np.linspace(math.pi, 2 * math.pi, 16)[1:-1]
+        cu = u0 + uc * np.clip(d / .12, 0, 1)
+        us = np.r_[cu - w + sway, u0 + uc + .010 * math.sin(j * 1.9) + a * np.cos(th), (cu + w + sway)[::-1]]
+        vs = np.r_[pv - .004 - d, pv - bb + a + a * np.sin(th), (pv - .004 - d)[::-1]]
+        p = on('front', us, vs)
         if p is not None:
-            col = ['#c4a872', '#a88c5c', '#d0b680'][j % 3]
-            c.line(p, rw * 1.05, '#3e2e22', taper=(0, 0), seed=20 + j, alpha=1.)
-            c.line(p, rw * .72, col, taper=(0, 0), seed=30 + j, alpha=1.)
-            c.line(p + [-rw * .12, -rw * .12], rw * .2, '#efdcae', taper=(.2, .2), seed=60 + j, alpha=.6)
-    for k in range(3):   # the binding wrapped round the hank's neck, just under the peg
-        p = on('front', [u0 - .022, u0 + .022], [pv - .045 - k * .016, pv - .05 - k * .016])
-        if p is not None: c.line(p, rw * .8, '#5a4630', taper=(.1, .1), seed=70 + k, alpha=1.)
+            rope(p, ['#c8ac74', '#b89a64', '#d2b882'][j % 3], '#8a6e46', 40 + 10 * j, back=j < 2)
+    for k in range(4):   # the binding: turns of the rope's end round the hank's neck, just under the peg
+        vv = pv - .040 - k * .014
+        p = on('front', np.linspace(u0 - .026, u0 + .026, 7), vv - .004 * np.sin(np.linspace(0, math.pi, 7)))
+        if p is not None: rope(p, '#b49660', '#7a5e3c', 110 + k)
+    p = on('front', u0 + .022 + .012 * np.sin(np.linspace(0, 1.6, 10)), np.linspace(pv - .085, pv - .21, 10))
+    if p is not None:   # its free end, hanging beside the loops, a little frayed
+        rope(p, '#c0a26c', '#7a5e3c', 130)
+        c.line(np.array([p[-1], p[-1] + [-rw * .5, rw * 1.2]]), rw * .25, '#c8ae7a', taper=(.1, .8), seed=134, alpha=.8)
+        c.line(np.array([p[-1], p[-1] + [rw * .4, rw * 1.3]]), rw * .22, '#b89a66', taper=(.1, .8), seed=135, alpha=.8)
     peg('front', u0, v0 + .13)
     # a cork net float on a string, two of them
     for (u, v, col) in ((-1.55, 1.15, '#c8783c'), (-1.42, 1.05, '#d8c8a0')):

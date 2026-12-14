@@ -28,7 +28,7 @@ ICE_Y = OUT_Y - .018                 # icicles hang from the lintel's front edge
 TIP_Z = LINTEL_Z - .255
 GRAV = 9.81
 MOUND = .055                         # the lump of clear ice the drips have built on the sill under the icicle
-VER = 'v9'
+VER = 'v13'
 
 
 def _px(p):
@@ -168,6 +168,55 @@ def _outside(seed=81):
     return snowy.astype(f32), bare.astype(f32), melt, sky_m, cloud
 
 
+
+def _boards(S):
+    """the board wall close to, as a gain on the plates (the light stays the light): each board its own value, the
+    grain running up it, the dark gap between boards with a lit arris on the side towards the window, nail heads on
+    the two battens behind.  Returns an (H, W, 1) gain, 1 off the boards."""
+    P = S.f32('P'); N = S.f32('N')
+    k = (S.mat == CT.M_BOARD)
+    side = np.abs(N[..., 0]) > .5
+    u = np.where(side, P[..., 1], P[..., 0]); z = P[..., 2]
+    bw = .135                                            # the board width cottage.elements uses
+    ib = np.floor((u + 3) / bw).astype(np.int64)
+    fu = (u + 3) / bw - ib                               # 0..1 across the board
+    h1, h2, h3 = CT._h(ib, 13), CT._h(ib, 14), CT._h(ib, 15)
+    G = .86 + .26 * h1                                   # each board its own value
+    # grain: fine lines up the board, wandering a little, with a long soft figure
+    ph = fu * 6 + 1.3 * np.sin(z * 2.7 + h2 * 6.3) + .45 * np.sin(z * 9.1 + h3 * 6.3) + .2 * np.sin(z * 31 + h2 * 9)
+    line = np.clip((np.sin(ph * 2 * np.pi) - .55) / .45, 0, 1)
+    G = G * (1 - .08 * line) * (1 + .05 * np.sin(z * 1.9 + h3 * 6.3 + fu * 2))
+    # the gap between boards, and the lit arris beside it (on the edge that faces the window)
+    e = np.minimum(fu, 1 - fu) * bw                      # metres from the nearest gap
+    G = G * (1 - .55 * np.exp(-(e / .0035) ** 2))
+    towards = np.where(u < (CT.WIN[0] + CT.WIN[1]) / 2, 1 - fu, fu) * bw
+    G = G * (1 + .16 * np.exp(-((towards - .007) / .0028) ** 2))
+    # nail heads where the boards cross the battens behind, each with a little rust run under it
+    for zn in (1.08, 1.98):
+        dn = np.hypot((fu - .5 - .12 * (h2 - .5)) * bw, z - zn - .02 * (h3 - .5))
+        G = G * (1 - .45 * np.exp(-(dn / .0045) ** 2))
+        run = np.exp(-((fu - .5 - .12 * (h2 - .5)) * bw / .004) ** 2) * np.clip((zn - z) / .05, 0, 1) * np.exp(-np.clip(zn - z, 0, None) / .05)
+        G = G * (1 - .10 * run)
+    G = np.where(k, G, 1.).astype(f32)
+    G = cv2.GaussianBlur(G, (0, 0), .7)
+    return G[..., None]
+
+
+def _frame_wood(S, img, sky):
+    """the window frame as weathered wood: its warm brown kept under the cold light (the value stays), and the
+    edges of the frame round each pane catching the sky in the glass"""
+    fr = (S.mat == CT.M_FRAME)
+    if not fr.any(): return img
+    g = img.mean(-1, keepdims=True)
+    col = rgb('#7a5a48'); col = col / col.mean()
+    wood = g * col
+    k = cv2.GaussianBlur(fr.astype(f32), (0, 0), .8)[..., None]
+    img = img * (1 - .55 * k) + wood * .55 * k
+    # the arris round each pane: distance from the glass, inside the frame
+    dist = cv2.distanceTransform((S.mat != CT.M_GLASS).astype(np.uint8), cv2.DIST_L2, 5).astype(f32)
+    edge = (fr * np.exp(-dist / 3.5))[..., None]
+    return img + edge * rgb(sky) * .22
+
 class Shot:
     n = 144
     finish = dict(hal_amt=.16, vig=.14)
@@ -247,7 +296,15 @@ class Shot:
         Ab = S.f32('A')
         straw = np.clip((Ab[..., 0] - Ab[..., 2] - .14) / .10, 0, 1) * np.clip((Ab.mean(-1) - .42) / .12, 0, 1)
         straw = cv2.GaussianBlur(straw.astype(f32), (0, 0), 1.0)[..., None]
-        day = day * (1 - straw) + (g + (pre - g) * 1.25) * straw
+        day = day * (1 - straw) + (g + (pre - g) * 1.45) * rgb('#fff4e0') * straw
+        G = _boards(S)
+        G = 1 + (G - 1) * (1 - np.clip(straw * 1.5, 0, 1))     # the rope hangs in front of the boards' gaps and nails
+        # (and the boards take the cold of the sky a little more, the wood's warmth kept in the frame and the rope)
+        bd = (S.mat == CT.M_BOARD)[..., None] * (1 - np.clip(straw * 1.5, 0, 1))
+        day = day * G * (1 + bd * (rgb('#f0f4ff') / rgb('#f0f4ff').mean() - 1) * 2.8)
+        dim = dim * G
+        day = _frame_wood(S, day, '#c8d2e6')
+        dim = _frame_wood(S, dim, '#66729e')
         return day.astype(f32), dim.astype(f32)
 
     def ice_set(self):
