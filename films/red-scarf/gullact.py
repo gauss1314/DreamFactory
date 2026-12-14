@@ -499,21 +499,33 @@ def act_s12(f, M):
         tg = t_ - gst
         g = world.gust('s12', f)
         P = flail(P, f, min(1.0, tg / .3))
-        P['roll'] = -tg * 4.5
         P['pitch'] = .3 + tg * 2.2
         P['gape'] = .7 * (tg < 1.0)
         P['squint'] = 0.0; P['hpitch'] = .3
         P['tuck'] = .5
-        dx = -(260 * tg + 180 * tg * tg)
-        dy = -(300 * tg) + 520 * tg * tg
-        V = G.view_at(np.array(P['body']), x + dx, y - 30 * k + dy, k, yaw=yaw, tilt=.06, roll=-tg * 4.5)
+        # lifted first (the peak about 0.4 s in), then thrown back over the top bar and away from us: it shrinks as
+        # it goes out beyond the rail, drifts a little with the wind (right to left), and drops behind the bars and
+        # then below the walkway's edge, which hides it (the shot draws rails and floor over the gull)
+        sc = 1.0 - .5 * _smooth01(tg / 1.6)
+        dx = -(110 * tg + 45 * tg * tg)
+        dy = -(210 * tg) + 330 * tg * tg
+        k = k * sc
+        P['roll'] = -tg * 3.2
+        V = G.view_at(np.array(P['body']), x + dx, y - 30 * k_of(M) + dy, k, yaw=yaw, tilt=.06, roll=-tg * 3.2)
         air = y - (y - 30 * k + dy)
         gx = x + dx
     else:
         V = G.view_at(G.feet_body(P), x, y - hop * k, k, yaw=yaw, tilt=.06)
     P['blink'] = blink_at(t, [.9, 3.9]) if t_ < gst else 0.0
-    wb = wind_body('s12', yaw, 1.2 * world.gust('s12', f))
-    return Perf(V, P, scarf=('loose', wb, t_), gx=gx, gy=gy, air=air)
+    # the scarf round its neck: the gust tears at it, the ends stream out downwind and up as it tumbles
+    g_ = world.gust('s12', f)
+    wb = wind_body('s12', yaw, 2.6 * g_)
+    slack = min(1.0, max(0.0, (t_ - gst) / .4)) if t_ >= gst else 0.0
+    return Perf(V, P, scarf=('loose', wb, t_, None, slack), gx=gx, gy=gy, air=air)
+
+
+def _smooth01(u):
+    u = min(max(u, 0.0), 1.0); return u * u * (3 - 2 * u)
 
 
 def act_s13(f, M):

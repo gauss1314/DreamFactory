@@ -644,10 +644,11 @@ def scarf_wrap_piece(P, V, geo, t_wrap=1.0, frm=None):
     return pc
 
 
-def scarf_loose_piece(P, V, geo, wind=(0.0, 0.0), t=0.0, reach=None):
+def scarf_loose_piece(P, V, geo, wind=(0.0, 0.0), t=0.0, reach=None, slack=0.0):
     """the scarf hanging loosely round the neck, the two ends down the breast, lifted by the wind
     wind: body-space push (f, u) of the ends.  reach: (screen x, y, amount) the long end streams out to (s13: the
-    otter's paw closing on it)"""
+    otter's paw closing on it).  slack 0..1: the knot pulled loose in a hard wind, so more of the long end is
+    out and streaming (the ends lengthen out of the loop, the loop itself shrinks a little)"""
     B, Rb, hd = geo['B'], geo['Rb'], geo['hd']
     view_dir = V.M.T @ np.array([0, 0, 1.0])
     nc = geo['neck'] * .45 + (hd + Rb @ [-2.0, -10.0, 0]) * .55
@@ -675,7 +676,7 @@ def scarf_loose_piece(P, V, geo, wind=(0.0, 0.0), t=0.0, reach=None):
     kn = nc + e1 * rr * .95 + np.array([1.5, -2.0, 0])
     ends = []
     wf, wu = wind
-    for j, (dz, ln, ph) in enumerate(((3.5, 26.0, 0.0), (-2.5, 21.0, 1.7))):
+    for j, (dz, ln, ph) in enumerate(((3.5, 26.0 + 30.0 * slack, 0.0), (-2.5, 21.0 + 8.0 * slack, 1.7))):
         st = math.hypot(wf, wu)
         fl = (math.sin(t * 7.0 + ph) * .6 + math.sin(t * 11.3 + ph * 2) * .3) * st      # flutter, stronger in a stronger wind
         hang = np.array([.15, -1.0, 0.0])
@@ -684,6 +685,11 @@ def scarf_loose_piece(P, V, geo, wind=(0.0, 0.0), t=0.0, reach=None):
         m1 = kn + d1 * ln * .5 + [0, 0, dz]
         m2 = m1 + d2_ * ln * .5 + [0, 0, dz * .4]
         e = [kn, m1, m2]
+        if slack > 0 and reach is None:
+            # a long streaming end: a travelling ripple down its length, the tip whipping
+            d3 = unit(push * 1.4 + hang * .2 + [0, fl * 1.1 + .5 * math.sin(t * 13.0 + ph), 0])
+            m3 = m2 + d3 * ln * .35 + [0, 0, dz * .2]
+            e = [kn, m1, m2, m3]
         if reach is not None and j == 0 and reach[2] > 0:
             # the long end pulled out straight to a screen point (at the knot's depth), a little sag in the middle
             ks = V.p(kn)
@@ -713,7 +719,8 @@ def draw(img, view, P, env, seed=0, lw=None, scarf=None, extra=None, adult=False
         if scarf[0] == 'wrap':
             pieces.append(scarf_wrap_piece(P, V, geo, scarf[1]))
         else:
-            pieces.append(scarf_loose_piece(P, V, geo, scarf[1], scarf[2], scarf[3] if len(scarf) > 3 else None))
+            pieces.append(scarf_loose_piece(P, V, geo, scarf[1], scarf[2], scarf[3] if len(scarf) > 3 else None,
+                                            scarf[4] if len(scarf) > 4 else 0.0))
     for q in pieces:
         for pr in q.prims: pr.bake(V)
         q.zkey = float(np.mean([pr.zc for pr in q.prims]))
