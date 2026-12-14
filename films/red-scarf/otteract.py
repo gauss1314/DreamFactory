@@ -487,8 +487,8 @@ def act_s5(f, M):
             # the door opens inward: it gives under the shoulder, the body goes in after it (turned a little
             # away from us, into the doorway), and stays leaning in while it steps over the sill
             push = seg(d, door_f - 6, door_f + 2) - .25 * seg(d, door_f + 4, door_f + 16)
-            P = lean(P, .36 * push)
-            P = shift(P, du=-3.0 * push)
+            P = lean(P, .50 * push)
+            P = shift(P, du=-3.5 * push)
             P['shrugL'] = 4.0 * push
             # the head stays up and back, turned a little to us, over the gull's head (the shoulder does the work)
             P['head'] = (P['head'][0] - 4.0 * push, P['head'][1] + 3.0 * push, P['head'][2])
@@ -499,12 +499,14 @@ def act_s5(f, M):
     yaw = yaw + yaw_in
     # the hug: the bundle low against the chest and belly (the otter's chin over the gull's head, so both
     # faces read), the near paw under it, the far paw round it
-    P['pawL'] = (P['chest'][0] + 12.0, P['chest'][1] - 19.0, -7.0); P['elbL'] = (.3, -.6, -1); P['gripL'] = .6
-    P['pawR'] = (P['chest'][0] + 13.0, P['chest'][1] - 9.0, 6.0); P['elbR'] = (.3, -1, 1); P['gripR'] = .6
-    P['hpitch'] = -.26; P['look'] = (.3, -.75)
+    # (low enough that the gull's head sits under the otter's chin and both faces read; the head stretched up)
+    P = stretch(P, 2.5)
+    P['pawL'] = (P['chest'][0] + 12.0, P['chest'][1] - 27.0, -7.0); P['elbL'] = (.3, -.6, -1); P['gripL'] = .6
+    P['pawR'] = (P['chest'][0] + 13.0, P['chest'][1] - 17.0, 6.0); P['elbR'] = (.3, -1, 1); P['gripR'] = .6
+    P['hpitch'] = -.16; P['look'] = (.3, -.6); P['hyaw'] = -.22
     if P.pop('_door_push', 0.0) > 0:
         pu = seg(d, door_f - 6, door_f + 2)
-        P['hpitch'] = -.26 + .30 * pu; P['look'] = (.6, -.1 * pu - .75 * (1 - pu)); P['hyaw'] = -.25 * pu
+        P['hpitch'] = -.16 + .22 * pu; P['look'] = (.6, -.1 * pu - .6 * (1 - pu)); P['hyaw'] = -.22 - .08 * pu
     P['ears'] = .35                                       # into the snow, ears back
     P['squint'] = max(P.get('squint', 0.0), .3)
     P['tail'] = tail_curve(ang=-.2, curl=.15, ln=40)
@@ -513,7 +515,7 @@ def act_s5(f, M):
     P = finish(P, 's5', f)
     V = O.View(x, y, k, yaw=yaw, tilt=-.04)
     pts, extra = {}, []
-    hug = V.p(np.asarray(P['chest'], float) + [14.0, -17.0, 0.0])[:2]
+    hug = V.p(np.asarray(P['chest'], float) + [14.0, -25.0, 0.0])[:2]
     pts['arms'] = hug
     pts['shoulder'] = V.p(LK._shoulder(P, -1) + [3.5, 1.0, -2.0])[:2]
     # the lantern hangs from the left wrist
