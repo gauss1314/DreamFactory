@@ -1031,7 +1031,7 @@ def act_s15(f, M):
     G = float(M['ground'])
     x = .5 * (float(M['x0']) + float(M['x1']))
     sh = ev_f('s15', 'shadow')
-    env = env_for('s15', M, rim=1.0)
+    env = env_for('s15', M, rim=1.0, rim2=.0)  # close up the cool sky rim ran outside the ink line (review 1)
     yaw = PI - .78
     P = O.pose()
     P = lean(P, .06)
