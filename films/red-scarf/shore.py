@@ -739,7 +739,7 @@ class ShoreShot:
             fx_, fy_ = pos
             R = self.LAMP_R * float(self.M.get('scale', 300))
             Lm = snow.lamp_light(H, W, fx_, fy_, R, f=f, power=self.LAMP_POW, below=self.LAMP_BELOW, above=self.LAMP_ABOVE)
-            if self.LAMP_EDGE: Lm = smooth(self.LAMP_EDGE[0], self.LAMP_EDGE[1], Lm) * Lm ** .3
+            if self.LAMP_EDGE: Lm = smooth(self.LAMP_EDGE[0], self.LAMP_EDGE[1], Lm) * Lm ** .8   # still brightest by the flame
             Lm = Lm * amt
             img = lamp_on_background(img, Lm, amt=self.LAMP_AMT, air=self.LAMP_AIR, albedo=self.LAMP_ALBEDO, warm=self.LAMP_WARM)
         img = self.contact_shadows(img, acts)
