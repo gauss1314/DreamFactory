@@ -12,6 +12,7 @@ Who holds the scarf comes from world.scarf_holder: on the neck the model draws i
 otteract_scarf draws it, on the gull the gull lane draws it and the otter's neck is bare.
 """
 import importlib.util
+import copy
 import math
 import os
 import numpy as np
@@ -168,9 +169,11 @@ def scarf_held_fn(anchor, d0, key, f, M, env, seed=0, droop=.9, flutter=1.0, lif
     t = tw(f) / FPS
     L = SC.SCARF_REL * Hs * length
     w = SC.WIDTH_REL * Hs
-    pts = SC.held(anchor, d0, L, w, t, wind_of(key, f), droop=droop, flutter=flutter, seed=seed, lift=lift)
-    tw_ = twist or (lambda u: .35 * math.sin(u * 6.0 + t * 3.0 + seed) + .2)
-    return SC.band_fn(pts, w, env, seed=seed + tw(f) // 2, twist=tw_, fringe=fringe), pts
+    wnd = wind_of(key, f)
+    pts = SC.held(anchor, d0, L, w, t, wnd, droop=droop, flutter=flutter, seed=seed, lift=lift)
+    # the band turns over as the flutter runs down it (faster in a stronger wind), more toward the free end
+    tw_ = twist or (lambda u: (.25 + .45 * wnd[2] * flutter) * u * math.sin(u * 6.5 - t * (2.0 + 4.0 * wnd[2]) + seed) + .2)
+    return SC.band_fn(pts, w, env, seed=seed + tw(f) // 2, twist=tw_, fringe=fringe, t=t, wind=wnd), pts
 
 
 def ripple(path, amp, t, waves=2.2, speed=2.4, ph=0.0):
@@ -874,7 +877,7 @@ def act_s13(f, M):
         hang = seg(d, hitf, grab)
         P = O.pose()
         P = stretch(P, 2.0)
-        P = lean(P, .80 + .10 * hang)
+        P = lean(P, .80 + .30 * hang)
         # the hind feet on the lowest bar; one slips off it and scrabbles back, then both hold still
         scr = math.sin(d / 1.5) * (1 - seg(d, grab, grab + 10))
         P['footL'] = (-6.0, 2.8, -8.5); P['footR'] = (-2.0 - 2.0 * scr, 2.8 - 4.0 * max(scr, 0), 8.5); P['fpL'] = P['fpR'] = -.15
@@ -882,6 +885,14 @@ def act_s13(f, M):
         P['mouth'] = keys(d, [(hitf, .7), (grab + 8, .5), (grab + 30, .25)])
         P['look'] = (.6, -.9); P['hpitch'] = -.35
         P['tail'] = tail_curve(ang=.15, curl=.05, ln=42)
+        # the toes hooked over the bar; it breathes hard, and the band's tug rocks it on the bar, dying away
+        P['fpL'] = P['fpR'] = -.55
+        if d >= grab:
+            ta = (d - grab) / FPS
+            tug = math.sin(ta * 7.5) * math.exp(-ta * 1.6)
+            P = lean(P, .07 * tug + .02 * math.sin(ta * 2.1))
+            P = stretch(P, 1.2 * math.sin(ta * 2 * PI / 1.1))
+            P['tail'] = tail_curve(ang=.15 + .08 * tug, curl=.05, ln=42, side=.1 * math.sin(ta * 1.7))
         facing = None
     # the leap: an arc from the floor where it starts to the floor at the rail's foot, getting a little smaller
     # as it goes away from us; at the rail, up on its toes (the heels lift the body a few units)
@@ -894,6 +905,9 @@ def act_s13(f, M):
     else:
         k = k_r
         Gl = y_low
+    if d >= hitf:
+        # over the bar it turns away from us, into the depth beyond the railing (a rail is leaned over square on)
+        yaw = yaw + 1.2 * seg(d, hitf, grab + 4)
     V0 = O.View(x, Gl, k, yaw=yaw, tilt=.08)
     if d >= hitf:
         # the near arm goes down over the outside of the bar to the scarf: straight down from the shoulder,
@@ -928,7 +942,7 @@ def act_s13(f, M):
         # the empty scarf: one end in the fist, the rest unrolling down and away with the wind
         tt = (d - grab) / FPS
         unroll = min(1.0, .45 + tt * 1.4)
-        fn, path = scarf_held_fn(tip, (-.2, 1.0), 's13', f, M, env, seed=13, droop=.6 - .3 * min(1, tt), flutter=1.6, lift=.15 * min(1, tt), length=unroll)
+        fn, path = scarf_held_fn(tip, (-.35, 1.0), 's13', f, M, env, seed=13, droop=.55 - .4 * min(1, tt), flutter=1.9, lift=.25 * min(1, tt), length=unroll)
         # 1.4-1.65 s the gull is still in the loop: the far end goes where its neck is (it jerks the band
         # taut), then it slips out and the end lets go into the wind over four frames
         rel = grab + int(round(.25 * FPS))
@@ -940,13 +954,45 @@ def act_s13(f, M):
             path = tied * (1 - wf) + path * wf if wf > 0 else tied
             tw_ = lambda u, t_=tt: .35 * math.sin(u * 6.0 + t_ * 3.0 + 13) + .2
             fn = SC.band_fn(path, SC.WIDTH_REL * Hs_, env, seed=13 + tw(f) // 2, twist=tw_, fringe=(False, True))
-        extra.append(('front', fn))
+        beyond = [('front', fn)]
         others.append(dict(name='围巾', prop=True, x=float(path[-1][0]), y=float(path[-1][1]), s=1.0,
                            points={'end': [float(tip[0]), float(tip[1])], 'a': [float(tip[0]), float(tip[1])], 'b': [float(path[-1][0]), float(path[-1][1])]}))
+    else:
+        beyond = []
     p = Perf(x, Gl, k, yaw, P, tilt=.08, props=extra, points=pts, facing=facing, env=env)
     p.others = others
     p.near_arm = 'armL'
+    if d >= hitf:
+        # the near arm reaches down the far side of the bar and the scarf hangs outside the railing: they go
+        # behind the bars and below the floor's edge (the rest of the otter is on the walkway, in front)
+        p.beyond = (('armL',), beyond, _railing_mask(M))
     return p
+
+
+def _railing_mask(M):
+    """alpha mask (ox, oy, w, h) -> 0 where the railing's lower bars and posts, or the walkway's edge, are in front
+    of something beyond the railing.  Thicknesses from the shared gallery's proportions (gallery_lk: rails 36 mm,
+    posts 45 mm, top rail 56 mm = M['rail_w'] px); the floor's edge runs through the posts' feet."""
+    ppm = float(M.get('rail_w', 52.0)) / .056
+    bars = [np.asarray(r, float) for r in (M.get('rails') or [])[:3]]
+    posts = M.get('posts') or []
+    pb = sorted((float(q[0][0]), float(q[0][1])) for q in posts)
+
+    def mask(ox, oy, w, h):
+        yy, xx = np.mgrid[oy:oy + h, ox:ox + w].astype(f32)
+        m = np.ones((h, w), f32)
+        xs = xx[0]
+        if pb:
+            edge = np.interp(xs, [q[0] for q in pb], [q[1] for q in pb])
+            m *= np.clip(edge[None, :] - yy + .5, 0, 1)
+        for R in bars:
+            ry = np.interp(xs, R[:, 0], R[:, 1])
+            m *= np.clip(np.abs(yy - ry[None, :]) - .036 * ppm * .54 + .5, 0, 1)
+        for (b, t) in posts:
+            px = np.interp(yy[:, 0], [min(b[1], t[1]), max(b[1], t[1])], [t[0], b[0]] if t[1] < b[1] else [b[0], t[0]])
+            m *= np.clip(np.abs(xx - px[:, None]) - .045 * ppm * .54 + .5, 0, 1)
+        return m
+    return mask
 
 
 _GULL_BUSY = [False]
@@ -1122,12 +1168,12 @@ def act_s18(f, M):
         if d < tie:
             # flying from the fist, the whole length out in the wind
             fl = .4 + .6 * up
-            fn, path = scarf_held_fn(tipL, (-.35, -1.0), 's18', f, M, env, seed=18, droop=1.0 - .75 * up, flutter=1.0 + 1.6 * up, length=1.0,
-                                     lift=.40 * up, twist=lambda u, t_=d / FPS: .55 * math.sin(u * 7.0 - t_ * 9.0) + .15)
+            fn, path = scarf_held_fn(tipL, (-.6, -.8), 's18', f, M, env, seed=18, droop=1.0 - .85 * up, flutter=1.0 + .8 * up, length=1.0,
+                                     lift=.55 * up, twist=lambda u, t_=d / FPS: .55 * math.sin(u * 7.0 - t_ * 9.0) + .15)
             # flying out in the wind: ripples run down it from the fist to the fringe (on twos)
-            path = ripple(path, .07 * SC.SCARF_REL * Hs * (.3 + .7 * up), d / FPS, ph=1.1)
-            fn = SC.band_fn(path, SC.WIDTH_REL * Hs * .9, env, seed=18 + d // 2, twist=lambda u, t_=d / FPS: .55 * math.sin(u * 7.0 - t_ * 9.0) + .15,
-                            fringe=(False, True))
+            path = ripple(path, .03 * SC.SCARF_REL * Hs * (.3 + .7 * up), d / FPS, ph=1.1)
+            fn = SC.band_fn(path, SC.WIDTH_REL * Hs * .95, env, seed=18 + d // 2, twist=lambda u, t_=d / FPS: .55 * u * math.sin(u * 7.0 - t_ * 9.0) + .15,
+                            fringe=(False, True), t=d / FPS, wind=wind_of('s18', f))
         else:
             # round the neck: from the right paw behind the neck to the left paw, the ends hanging
             nk = np.asarray(P['neck'], float)
@@ -1139,7 +1185,7 @@ def act_s18(f, M):
             bl = seg(d, tie, tie + 16)
             if bl < 1:
                 # coming down out of the wind: the flying shape eases into the loop round the neck
-                _, fly = scarf_held_fn(tipL, (-.35, -1.0), 's18', f, M, env, seed=18, droop=1.0 - .75 * up, flutter=1.0 + 1.6 * up, length=1.0, lift=.40 * up)
+                _, fly = scarf_held_fn(tipL, (-.6, -.8), 's18', f, M, env, seed=18, droop=1.0 - .85 * up, flutter=1.0 + .8 * up, length=1.0, lift=.55 * up)
                 A = resample(fly, max(2.0, Hs * .01)); B = resample(path, max(2.0, Hs * .01))
                 m_ = 40
                 ia = np.linspace(0, len(A) - 1, m_); ib = np.linspace(0, len(B) - 1, m_)
@@ -1255,16 +1301,35 @@ def draw(img, key, f, M):
     y = getattr(p, 'y_draw', p.y)
     V = O.View(p.x, y, p.k, yaw=p.yaw, tilt=p.tilt, roll=p.roll)
     between = M.get('between')
+    if getattr(p, 'beyond', None):
+        bparts, bprops, bmask = p.beyond
+        bb_ = [getattr(e[1], 'bb', None) for e in bprops]
+        bb_ = [b for b in bb_ if b is not None]
+        broi = (min(b[0] for b in bb_), min(b[1] for b in bb_), max(b[2] for b in bb_), max(b[3] for b in bb_)) if bb_ else None
+        buf, X0, Y0 = O.draw(img, V, p.P, env, seed=sd, lw=p.lw, extra=bprops, parts=bparts, roi=broi, ret_layer=True)
+        hb, wb = buf.shape[:2]
+        buf = buf * bmask(X0, Y0, wb, hb)[..., None]
+        Hh, Ww = img.shape[:2]
+        x0, y0, x1, y1 = max(0, X0), max(0, Y0), min(Ww, X0 + wb), min(Hh, Y0 + hb)
+        if x1 > x0 and y1 > y0:
+            s_ = buf[y0 - Y0:y1 - Y0, x0 - X0:x1 - X0]
+            img[y0:y1, x0:x1] = img[y0:y1, x0:x1] * (1 - s_[..., 3:4]) + s_[..., :3]
+        p = copy.copy(p)
+        p.parts = tuple(q for q in (p.parts or ('torso', 'head', 'scarf', 'armL', 'armR', 'legL', 'legR', 'tail')) if q not in bparts)
+    # props that reach far from the body (the scarf in the wind) widen the otter's drawing box
+    bbs = [getattr(e[1], 'bb', None) for e in p.props]
+    bbs = [b for b in bbs if b is not None]
+    roi = (min(b[0] for b in bbs), min(b[1] for b in bbs), max(b[2] for b in bbs), max(b[3] for b in bbs)) if bbs else None
     if callable(between):
         # body, far arm, head, tail -> whatever the set puts between (a rail) -> the near arm over it
         nr = getattr(p, 'near_arm', 'armL')
         allp = ('torso', 'head', 'scarf', 'armL', 'armR', 'legL', 'legR', 'tail')
         base = tuple(q for q in (p.parts or allp) if q != nr)
-        O.draw(img, V, p.P, env, seed=sd, lw=p.lw, clip=p.clip, extra=[e for e in p.props if e[0] != 'front'], parts=base)
+        O.draw(img, V, p.P, env, seed=sd, lw=p.lw, clip=p.clip, extra=[e for e in p.props if e[0] != 'front'], parts=base, roi=roi)
         img = between(img, f)
-        O.draw(img, V, p.P, env, seed=sd, lw=p.lw, clip=p.clip, extra=[e for e in p.props if e[0] == 'front'], parts=(nr,))
+        O.draw(img, V, p.P, env, seed=sd, lw=p.lw, clip=p.clip, extra=[e for e in p.props if e[0] == 'front'], parts=(nr,), roi=roi)
         return img
-    O.draw(img, V, p.P, env, seed=sd, lw=p.lw, clip=p.clip, extra=p.props, parts=p.parts)
+    O.draw(img, V, p.P, env, seed=sd, lw=p.lw, clip=p.clip, extra=p.props, parts=p.parts, roi=roi)
     return img
 
 

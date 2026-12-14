@@ -17,40 +17,54 @@ import otter as O
 
 f32 = np.float32
 SCARF_REL = 1.75            # unfolded length / the otter's standing height (CONTRACT: 70 cm on a 40 cm otter)
-WIDTH_REL = .085            # band width / standing height
+WIDTH_REL = .115            # band width / standing height (a flat knitted band, about 4.5 cm on the 40 cm otter)
+G_DIR = np.array([0.0, 1.0])
 
 
 def _unit(v):
     v = np.asarray(v, float); return v / (np.hypot(*v) + 1e-9)
 
 
-def held(anchor, d0, L, w, t, wind=(-1.0, 0.0, .5), droop=1.0, flutter=1.0, n=26, seed=0, lift=0.0):
-    """a scarf held at one end.  anchor: the held end (screen px); d0: direction it leaves the paw;
-    L: length px; t: seconds (on twos by the caller); wind (dx, dy, strength) from world.WIND;
-    droop: how much gravity wins over the wind (1 = limp); flutter: wave amplitude; lift: extra up-lift (gusts)."""
+def _ang(v):
+    return math.atan2(v[1], v[0])
+
+
+def _wrap(a):
+    return (a + math.pi) % (2 * math.pi) - math.pi
+
+
+def held(anchor, d0, L, w, t, wind=(-1.0, 0.0, .5), droop=1.0, flutter=1.0, n=20, seed=0, lift=0.0):
+    """a scarf held at one end: a chain of n nodes from the paw, each link's direction a pure function of (u, t).
+    anchor: the held end (screen px); d0: direction it leaves the paw; L: length px; t: seconds (on twos by the
+    caller); wind (dx, dy, strength) from world.WIND (+ world.gust folded into the strength by the caller);
+    droop: how much gravity wins over the wind (1 = limp); flutter: wave amplitude; lift: extra up-lift (gusts).
+    The rest direction of each link is where its weight and the wind's drag on the band beyond it balance (the free
+    end sags a little more than the root); on it ride a travelling bend wave that grows toward the free end and a
+    slow sway of the whole band.  No state between frames."""
     a = np.asarray(anchor, float)
     wx, wy, ws = wind
-    wd = _unit([wx, wy]) if abs(wx) + abs(wy) > 1e-6 else np.array([0, 1.0])
-    g = np.array([0, 1.0])
-    # the direction far along the band: the wind blows it out, gravity pulls it down
-    far = _unit(wd * ws * 2.2 * (1 - .55 * droop) + g * (.35 + 1.1 * droop) + np.array([0, -1.0]) * lift)
-    d0 = _unit(d0)
-    s = np.linspace(0, 1, n)
-    out = [a]
-    p = a.copy()
+    # the snow shots give the wind a downward slant for the flakes; the band only takes its horizontal push
+    wd = _unit([wx, .25 * wy]) if abs(wx) + abs(wy) > 1e-6 else np.array([0, 1.0])
     r = np.random.default_rng(seed)
     ph = r.uniform(0, 6.28)
-    lam = .55 + .1 * r.random()
+    lam = .62 + .12 * r.random()
+    d0a = _ang(_unit(d0))
+    step = L / (n - 1)
+    out = [a.copy()]
+    p = a.copy()
+    amp = flutter * (.12 + .50 * ws)
+    f1 = .7 + 1.9 * ws                          # wave frequency (Hz): a stronger wind flutters faster
+    sway = (.10 + .22 * ws) * math.sin(2 * math.pi * t / (2.6 - ws) + ph * .7) + .06 * math.sin(2 * math.pi * t / 1.13 + ph)
     for i in range(1, n):
-        u = s[i]
-        bl = 1 - math.exp(-u * 4.0)
-        dirv = _unit(d0 * (1 - bl) + far * bl)
-        nrm = np.array([-dirv[1], dirv[0]])
-        # a travelling wave down the band, growing toward the free end; faster and bigger in a stronger wind
-        amp = flutter * (.22 + .55 * ws) * u ** 1.2
-        wave = amp * math.sin(2 * math.pi * (u / lam - t * (1.1 + 1.6 * ws)) + ph) + .35 * amp * math.sin(2 * math.pi * (u / (lam * .47) - t * 2.3) + ph * 1.7)
-        dirv = _unit(dirv + nrm * wave)
-        p = p + dirv * L / (n - 1)
+        u = (i - .5) / (n - 1)
+        far = _unit(wd * ws * 2.2 * (1 - .55 * droop) + G_DIR * (.35 + 1.1 * droop + .45 * u * (1 - .5 * droop))
+                    + np.array([0, -1.0]) * lift * (1 - .4 * u))
+        bl = 1 - math.exp(-u * 4.5)
+        base = d0a + _wrap(_ang(far) - d0a) * bl
+        wave = amp * u ** 1.1 * (math.sin(2 * math.pi * (u / lam - t * f1) + ph)
+                                 + .38 * math.sin(2 * math.pi * (u / (lam * .46) - t * f1 * 1.9) + ph * 1.7))
+        th = base + wave + sway * u ** .6
+        p = p + np.array([math.cos(th), math.sin(th)]) * step
         out.append(p.copy())
     return np.array(out)
 
@@ -69,10 +83,15 @@ def slung(a, b, L, w, sag=1.0, t=0.0, wind=(-1.0, 0.0, .3), n=26, seed=0):
     return P
 
 
-def band_fn(P, w, env, seed=0, twist=None, fringe=(True, True), lw=None, alpha=1.0, flat=0.0):
+def band_fn(P, w, env, seed=0, twist=None, fringe=(True, True), lw=None, alpha=1.0, flat=0.0, t=None, wind=None):
     """draw the band along centre line P (screen px) of width w.  twist(u) -> angle (rad) of the band about its
-    centre line at u in 0..1 (the width shows |cos|; a negative cos shows the back face).  -> fn(cel)"""
-    P = resample(np.asarray(P, float), max(2.0, w * .25))
+    centre line at u in 0..1 (the width shows |cos|; a negative cos shows the back face).  t, wind: let the fringe
+    swing with the same wind as the band.  -> fn(cel)
+    A soft knitted band: the edges scallop with the knit, three tones on the front face (lit, half, shadow) by how
+    each stretch faces the light and how hard it bends, a darker back face where it twists, the thickness of the
+    cloth as a heavier pencil line on the shadow edge, knitted ribs running down its length, and a row of wool
+    tassels on each free end that hang with gravity and stream with the wind."""
+    P = resample(np.asarray(P, float), max(2.0, w * .2))
     n = len(P)
     if n < 3:
         return lambda cel: None
@@ -81,70 +100,110 @@ def band_fn(P, w, env, seed=0, twist=None, fringe=(True, True), lw=None, alpha=1
     N = np.c_[-T[:, 1], T[:, 0]]
     tw = np.array([twist(x) for x in u]) if twist is not None else .25 * np.sin(u * 7.0 + seed)
     c = np.cos(tw)
-    half = w * .5 * np.maximum(np.abs(c), .16)
+    arc = np.r_[0.0, np.cumsum(np.hypot(*np.diff(P, axis=0).T))]
+    # the knit edge: a small even scallop, a stitch every ~third of the width
+    sc = 1 + .055 * np.sin(arc / max(w * .34, 1.0) * 2 * math.pi + seed)
+    half = w * .5 * np.maximum(np.abs(c), .17) * sc
     L_ = P + N * half[:, None]
     R_ = P - N * half[:, None]
     lit, shd, rimc = env.colors('scarf')
-    back = shd * .86
+    mid = mix(lit, shd, .45)
+    back = shd * .82
     if lw is None:
         lw = float(np.clip(1.2 + w * .05, 1.6, 3.2))
     line = env.line
-    Ld = env.L2
+    Ld = np.asarray(env.L2, float)
+    # bending: the inside of a bend is in the fold's shadow
+    curv = np.gradient(np.unwrap(np.arctan2(T[:, 1], T[:, 0]))) / (np.gradient(arc) + 1e-6) * w
+    face = (N @ Ld) * np.sign(np.sin(tw) + 1e-6) - .9 * np.abs(curv)
+    kk = max(1, int(round(w * .8 / max(arc[-1] / (n - 1), 1e-3))))
+    face = np.convolve(np.pad(face, kk, mode='edge'), np.ones(2 * kk + 1) / (2 * kk + 1), mode='same')[kk:-kk]
+    tone = []
+    for i in range(n - 1):
+        if c[i] + c[i + 1] <= 0:
+            tone.append(3)
+            continue
+        tone.append(0 if face[i] > -.05 else (1 if face[i] > -.55 else 2))
+    pal = [lit, mid, shd, back]
+    # which long edge is the shadow side (away from the light): the thickness of the cloth shows there
+    shadow_L = float(np.mean(N @ Ld)) < 0
+    tt = 0.0 if t is None else float(t)
+    if wind is None:
+        wdv, ws = np.array([0.0, 0.0]), 0.0
+    else:
+        wdv, ws = _unit([wind[0], .25 * wind[1]]), float(wind[2])
+
+    # fold lines run slantwise across the band (a knitted band creases on the bias), not square like planks
+    sk = max(1, int(round(w * .45 / max(arc[-1] / (n - 1), 1e-3))))
 
     def fn(cel):
-        # faces, quad by quad (front lit/shadow by which way the band faces the light; back face dark)
-        cols = []
-        for i in range(n - 1):
-            fr = (c[i] + c[i + 1]) > 0
-            if fr:
-                lean = float(N[i] @ Ld) * np.sign(math.sin(tw[i]) + 1e-6)
-                cols.append(0 if lean > -.25 else 1)
-            else:
-                cols.append(2)
-        pal = [lit, shd, back]
+        cel.fill(np.vstack([L_, R_[::-1]]), mix(lit, lit, 0) if flat <= 0 else mix(lit, lit, flat), alpha)
         i = 0
         while i < n - 1:
             j = i
-            while j + 1 < n - 1 and cols[j + 1] == cols[i]: j += 1
-            q = np.vstack([L_[i:j + 2], R_[i:j + 2][::-1]])
-            col = pal[cols[i]]
-            if flat > 0: col = mix(col, lit, flat)
-            cel.fill(q, col, alpha)
+            while j + 1 < n - 1 and tone[j + 1] == tone[i]: j += 1
+            if tone[i] != 0:
+                a0, a1 = min(n - 1, i + sk), min(n - 1, j + 1 + sk)
+                q = np.vstack([L_[a0:a1 + 1] if a1 > a0 else L_[a0:a0 + 1], R_[i:j + 2][::-1]])
+                col = pal[tone[i]]
+                if flat > 0: col = mix(col, lit, flat)
+                if len(q) >= 3: cel.fill(q, col, alpha)
             i = j + 1
-        # knit ribs across the band, every few px, on the front face
-        rr = np.random.default_rng(seed + 5)
-        step = max(3, int(w * .22))
-        i = int(rr.integers(1, step))
-        while i < n - 2:
-            if c[i] > .2:
-                a, b = L_[i] * .92 + R_[i] * .08, R_[i] * .92 + L_[i] * .08
-                cel.line(np.array([a, b]), max(.7, lw * .4), shd, (.3, .3), .2, seed=seed * 3 + i, alpha=.7 * alpha)
-            i += step + int(rr.integers(0, 2))
-        # two long edges as pencil strokes, lifted where the band turns edge-on
-        for E, sd in ((L_, 1), (R_, 2)):
-            cut = np.where(np.abs(c) < .3)[0]
+        # knitted ribs down the length (three columns of stitches) where the front face is open to us
+        for qx in (-.5, 0.0, .5):
             runs, cur = [], []
             for j in range(n):
-                if j in cut and len(cur) > 3:
+                if c[j] > .45:
+                    cur.append(P[j] + N[j] * qx * half[j] * .92)
+                elif len(cur) > 3:
+                    runs.append(np.array(cur)); cur = []
+                else:
+                    cur = []
+            if len(cur) > 3: runs.append(np.array(cur))
+            for k_, rp in enumerate(runs):
+                cel.line(rp, max(.6, lw * .42), shd, (.2, .2), .25, seed=seed * 23 + k_ + int(qx * 9), alpha=.42 * alpha)
+        # stitch rows across: small chevrons, every ~quarter width, faint
+        rr = np.random.default_rng(seed + 5)
+        st = max(3, int(w * .26 / max(arc[-1] / (n - 1), 1e-3)))
+        for j in range(int(rr.integers(1, st + 1)), n - 1, st):
+            if c[j] <= .3: continue
+            for qx in (-.5, 0.0, .5):
+                o = P[j] + N[j] * qx * half[j] * .92
+                hw = half[j] * .24
+                v = np.array([o + N[j] * hw - T[j] * hw * .7, o, o - N[j] * hw - T[j] * hw * .7])
+                cel.line(v, max(.5, lw * .28), shd, (.1, .1), .1, seed=seed * 7 + j, alpha=.16 * alpha)
+        # the two long edges as pencil strokes, heavier on the shadow side (the band's thickness), lifted where
+        # the band turns edge-on
+        for E, sd, heavy in ((L_, 1, shadow_L), (R_, 2, not shadow_L)):
+            cut = np.abs(c) < .3
+            runs, cur = [], []
+            for j in range(n):
+                if cut[j] and len(cur) > 3:
                     runs.append(np.array(cur)); cur = []
                 else:
                     cur.append(E[j])
             if len(cur) > 3: runs.append(np.array(cur))
             for k_, rp in enumerate(runs):
-                cel.line(rp, lw, line, (.12, .12), .25, seed=seed * 11 + sd * 7 + k_, alpha=alpha)
-        # fringe: a row of short tassels on each free end, swinging with the band's direction
+                cel.line(rp, lw * (1.45 if heavy else .85), line, (.12, .12), .25, seed=seed * 11 + sd * 7 + k_, alpha=alpha)
+        # fringe: seven wool tassels on each free end, hanging with gravity, swinging with the wind and the band
         for end, on in ((0, fringe[0]), (n - 1, fringe[1])):
             if not on: continue
             dv = T[end] * (1 if end else -1)
             nn = np.array([-dv[1], dv[0]])
-            hw = half[end]
-            for j, q in enumerate(np.linspace(-.85, .85, 5)):
+            hw = half[end] / max(sc[end], .5)
+            ln = w * .78
+            for j, q in enumerate(np.linspace(-.88, .88, 7)):
                 b0 = P[end] + nn * q * hw
-                bend = dv * w * .55 + nn * w * .08 * math.sin(seed * .7 + j * 1.9)
-                cel.line(np.array([b0, b0 + bend * .55, b0 + bend]), max(.8, lw * .55), shd if j % 2 else lit * .9, (.05, .6), .1,
-                         seed=seed * 13 + j + end, alpha=alpha)
-                cel.line(np.array([b0, b0 + bend]), max(.6, lw * .3), line, (.05, .7), .1, seed=seed * 17 + j + end, alpha=.7 * alpha)
-            cel.line(np.array([L_[end], R_[end]]), lw * .9, line, (0, 0), .2, seed=seed * 19 + end, alpha=alpha)
+                sw = math.sin(tt * (3.1 + 4.0 * ws) + seed * .7 + j * 1.3)
+                pull = _unit(dv * 1.0 + G_DIR * (.55 - .35 * ws) + wdv * ws * 1.2 + nn * .25 * sw)
+                m1 = b0 + dv * ln * .38 + nn * ln * .06 * sw
+                tip = b0 + pull * ln * (.92 + .1 * math.sin(j * 2.3 + seed))
+                strand = spl(np.array([b0, m1, tip]), n=4)
+                cel.line(strand, max(.9, lw * .75), shd if j % 2 else lit * .92, (.05, .5), .1, seed=seed * 13 + j + end, alpha=alpha)
+                cel.line(strand, max(.5, lw * .3), line, (.05, .6), .1, seed=seed * 17 + j + end, alpha=.55 * alpha)
+            cel.line(np.array([L_[end], R_[end]]), lw * 1.1, line, (0, 0), .2, seed=seed * 19 + end, alpha=alpha)
+    # the screen box the band and its fringe cover (otteract widens the otter's drawing box to it)
+    fn.bb = (float(P[:, 0].min() - w * 1.2), float(P[:, 1].min() - w * 1.2), float(P[:, 0].max() + w * 1.2), float(P[:, 1].max() + w * 1.2))
     return fn
 
 

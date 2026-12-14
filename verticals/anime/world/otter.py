@@ -1006,10 +1006,11 @@ def _clipfor(clip, name):
     return clip.get(name, clip.get('default'))
 
 
-def draw(img, view, P, env, seed=0, lw=None, clip=None, extra=None, ret_layer=False, parts=None):
+def draw(img, view, P, env, seed=0, lw=None, clip=None, extra=None, ret_layer=False, parts=None, roi=None):
     """composite the otter into img.  view: View; P: pose; env: Env.
     clip(ox, oy, w, h) -> alpha mask applied to every piece (e.g. the floor edge of a hatch).
     extra: list of (zkey, fn(cel)) prop layers drawn into the stack at depth zkey (screen z px).
+    roi: optional (x0, y0, x1, y1) screen box that the drawing box must also cover (props far from the body).
     Returns dict of screen points."""
     V = view
     k = V.k
@@ -1045,6 +1046,10 @@ def draw(img, view, P, env, seed=0, lw=None, clip=None, extra=None, ret_layer=Fa
     m = 26 * k
     X0 = int(min(b[0] for b in bbs) - m); Y0 = int(min(b[1] for b in bbs) - m)
     X1 = int(max(b[2] for b in bbs) + m); Y1 = int(max(b[3] for b in bbs) + m)
+    if roi is not None:
+        # a prop that reaches far from the body (a long scarf in the wind) widens the drawing box
+        X0, Y0 = min(X0, int(roi[0] - m)), min(Y0, int(roi[1] - m))
+        X1, Y1 = max(X1, int(roi[2] + m)), max(Y1, int(roi[3] + m))
     Hh, Ww = img.shape[:2]
     X0, Y0 = max(X0, -200), max(Y0, -200); X1, Y1 = min(X1, Ww + 200), min(Y1, Hh + 200)
     buf = np.zeros((Y1 - Y0, X1 - X0, 4), f32)
