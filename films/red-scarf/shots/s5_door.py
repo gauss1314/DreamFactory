@@ -139,7 +139,7 @@ def paint_cottage(cam, seed=50):
     o = np.array([X_L, WALL_Y, 0.])
     door_hole = (HINGE[0] - .16 - X_L, LATCH[0] + .16 - X_L, SILL, 9.)
     win_hole = (WIN[0] - X_L, WIN[1] - X_L, WIN[2] - .02, WIN[3] + .02)
-    _stones(F, o, ex, up, 0, X_R - X_L, 0, WALL_H, [door_hole, win_hole], ['#56568a', '#62609a', '#6e6aa0', '#7a76a8', '#8884b0'], r, mortar='#3a3a66', tone=2.0)
+    _stones(F, o, ex, up, 0, X_R - X_L, 0, WALL_H, [door_hole, win_hole], ['#3c3d70', '#44467a', '#4c4e84', '#56588e', '#5e6094'], r, mortar='#2a2a54', tone=2.0)
     # big quoins at the wall's right end and either side of the door
     for (u0, w0, w1) in ((X_R - X_L - .26, .26, .18), (door_hole[0], .16, .11), (door_hole[1] - .16, .16, .11)):
         v = 0. if u0 > door_hole[1] else SILL
@@ -149,7 +149,7 @@ def paint_cottage(cam, seed=50):
             w = w0 if alt % 2 == 0 else w1
             a = u0 + (w0 - w if u0 < door_hole[0] + .01 and u0 > door_hole[0] - .01 else 0)
             Q = [o + ex * (a + .008) + up * (v + .008), o + ex * (a + w - .008) + up * (v + .008), o + ex * (a + w - .008) + up * (v + h - .008), o + ex * (a + .008) + up * (v + h - .008)]
-            F.add(Q, jit_color(rgb('#76729e')[None], r, val=.04)[0])
+            F.add(Q, jit_color(rgb('#545688')[None], r, val=.04)[0])
             v += h; alt += 1
     F.side = np.zeros((H, W), bool)
     # the window: warm glass behind a cross of glazing bars, a stone sill
@@ -161,7 +161,7 @@ def paint_cottage(cam, seed=50):
     F.add([wo + ex * (ww / 2 - .022), wo + ex * (ww / 2 + .022), wo + ex * (ww / 2 + .022) + up * wh, wo + ex * (ww / 2 - .022) + up * wh], bar)
     F.add([wo + up * .36, wo + ex * ww + up * .36, wo + ex * ww + up * .40, wo + up * .40], bar)
     so = np.array([WIN[0] - .08, WALL_Y - .05, WIN[2] - .08])
-    F.add([so, so + ex * (ww + .16), so + ex * (ww + .16) + up * .08, so + up * .08], rgb('#7e7aa8'))
+    F.add([so, so + ex * (ww + .16), so + ex * (ww + .16) + up * .08, so + up * .08], rgb('#5e5e92'))
     F.wall_end = F.n
     # the doorway's reveal on the hinge side (the wall's thickness; we see it once the door swings away)
     rv = HINGE + up * SILL
@@ -180,7 +180,7 @@ def paint_cottage(cam, seed=50):
     for k in range(N_STEPS):
         a, b, z = step_top(k)
         if z < EYE[2] - .01:
-            F.add([(a, y0, z), (b, y0, z), (b, PL_Y[1], z), (a, PL_Y[1], z)], rgb(snow.PAL[3]))
+            F.add([(a, y0, z), (b, y0, z), (b, PL_Y[1], z), (a, PL_Y[1], z)], rgb(snow.PAL[2]))
     lab = F.lab
     # the walls are limewashed over the stone, worn: the wash is painted as plaster (broad strokes, no joints), the
     # coursed stone shows only where it has flaked off -- small patches, more of them low down where snow and spray
@@ -193,8 +193,9 @@ def paint_cottage(cam, seed=50):
     thr = q1 + (q2 - q1) * low
     wash = smooth_(thr - .035, thr + .035, nz)
     stone = repaint(F.col, (9, 4.5, 2.2), seed=seed + 1, lab=lab, thr=(0, .006, .01), aspect=2.6, jit=(.008, .02, .025), op=.9, dry=.3, curve=.3)
-    # the plaster: light lavender, a touch warmer up high, cooler and darker toward the snow, uneven
-    pc = rgb('#8e88b4') + (low * .35)[..., None] * (rgb('#6a6a9c') - rgb('#8e88b4'))
+    # the plaster: white limewash late in the dusk, in shade, takes the snow's shade tones (toward #55588e): a touch
+    # of the sky's lavender up high, cooler and darker toward the snow, uneven
+    pc = rgb('#5a5a90') + (low * .45)[..., None] * (rgb('#474a80') - rgb('#5a5a90'))
     pc = pc * (1 + .05 * fbm(H, W, (240, 80), (1, .5), seed + 6))[..., None]
     ang = (math.pi / 2 + .5 * fbm(H, W, (200, 60), (1, .5), seed + 7)).astype(f32)
     plaster = repaint(pc.astype(f32), (22, 10, 4.5), seed=seed + 8, angle=ang, mask=wall.astype(f32), thr=(0, .004, .006), aspect=2.2, jit=(.006, .015, .02), op=.85, dry=.35, curve=.6)
@@ -228,6 +229,9 @@ def paint_cottage(cam, seed=50):
     return np.dstack([g * A[..., None], A]), dm, win_m
 
 
+DUSK = .8                  # the set's snow is later in the dusk than s1's: its tones one step down snow.PAL
+
+
 def paint_snow(cam, img, A, seed=60):
     """snow on the set: a soft cushion on the plinth and on every tread (lumpy, rounded at the ends, its lip hanging
     over the front edge), drifts banked against the side wall's foot, flakes caught on a few of the stones' ledges"""
@@ -238,16 +242,16 @@ def paint_snow(cam, img, A, seed=60):
         return cam.project(np.c_[X, np.full(24, y), np.full(24, z)])[0]
     s = float(cam.scale(np.array([0, y0, 0])))
     # the drifts along the front wall's foot, left of the plinth and right of the steps
-    img = snow.cushion(img, edge(X_L, PL_X[0] + .05, WALL_Y - .03, 0.), .17 * s, seed + 1, droop=.3, hump=.7, ends=.04, feather=36)
-    img = snow.cushion(img, edge(X_R - .15, X_R + 1.8, WALL_Y + .2, 0.), .22 * s, seed + 7, droop=.3, hump=.8, ends=.15, feather=36)
-    img = snow.cushion(img, edge(PL_X[1] + N_STEPS * STEP_T - .05, X_R + .4, WALL_Y - .03, 0.), .15 * s, seed + 8, droop=.3, hump=.7, ends=.1, feather=36)
+    img = snow.cushion(img, edge(X_L, PL_X[0] + .05, WALL_Y - .03, 0.), .17 * s, seed + 1, droop=.3, hump=.7, ends=.04, feather=36, dusk=DUSK)
+    img = snow.cushion(img, edge(X_R - .15, X_R + 1.8, WALL_Y + .2, 0.), .22 * s, seed + 7, droop=.3, hump=.8, ends=.15, feather=36, dusk=DUSK)
+    img = snow.cushion(img, edge(PL_X[1] + N_STEPS * STEP_T - .05, X_R + .4, WALL_Y - .03, 0.), .15 * s, seed + 8, droop=.3, hump=.7, ends=.1, feather=36, dusk=DUSK)
     # the plinth, then the treads from the top down (each lower one in front of the one above)
-    img = snow.cushion(img, edge(PL_X[0] - .02, PL_X[1] + .02, y0 - .015, SILL), .075 * s, seed + 2, droop=.4, hump=.5, ends=.06)
+    img = snow.cushion(img, edge(PL_X[0] - .02, PL_X[1] + .02, y0 - .015, SILL), .075 * s, seed + 2, droop=.4, hump=.5, ends=.06, dusk=DUSK)
     for k in range(N_STEPS):
         a, b, z = step_top(k)
-        img = snow.cushion(img, edge(a - .01, b + .02, y0 - .015, z), .065 * s, seed + 3 + k, droop=.45, hump=.45, lit=.8, ends=.12)
+        img = snow.cushion(img, edge(a - .01, b + .02, y0 - .015, z), .065 * s, seed + 3 + k, droop=.45, hump=.45, lit=.8, ends=.12, dusk=DUSK)
     # the ground's own snow heaped at the bottom step's foot
-    img = snow.cushion(img, edge(PL_X[0] - .4, PL_X[1] + N_STEPS * STEP_T + .45, y0 - .06, 0.), .07 * s, seed + 9, droop=.5, hump=.9, lit=.9, ends=.2, feather=40)
+    img = snow.cushion(img, edge(PL_X[0] - .4, PL_X[1] + N_STEPS * STEP_T + .45, y0 - .06, 0.), .07 * s, seed + 9, droop=.5, hump=.9, lit=.9, ends=.2, feather=40, dusk=DUSK)
     # snow caught on a few stones' ledges: short flat flicks
     cv = Canvas(img=img, h=H, w=W)
     pal = [rgb(c) for c in snow.PAL]
@@ -256,7 +260,7 @@ def paint_snow(cam, img, A, seed=60):
     if m:
         k = r.choice(m, min(m, 70), replace=False)
         X = xs_[k] * 9.; Y = ys_[k] * 9.
-        cv.strokes(arcs(X, Y, r.normal(0, .12, len(k)), r.uniform(8, 18, len(k)), 0), r.uniform(2, 3.5, len(k)), pal[3], op=r.uniform(.35, .7, len(k)), seed=seed + 9, shape='round')
+        cv.strokes(arcs(X, Y, r.normal(0, .12, len(k)), r.uniform(8, 18, len(k)), 0), r.uniform(2, 3.5, len(k)), pal[2], op=r.uniform(.35, .7, len(k)), seed=seed + 9, shape='round')
     return cv.img
 
 
@@ -318,7 +322,7 @@ def paint_door(seed=80):
 class Shot(shore.ShoreShot):
     n = 144
     key = KEY
-    VER = 'v10'
+    VER = 'v14'
     SEED = 50
     EYE, FOCAL, CX, CY = EYE, FOCAL, CX, CY
     TOWER = TOWER
@@ -329,7 +333,9 @@ class Shot(shore.ShoreShot):
     CAP_SIZES = (6., 3.)
     ROCK_SIZES = (8, 4, 2)
     SUN_X = 200.
-    LAMP_R = 1.6
+    LAMP_R = 1.1
+    LAMP_BELOW = 1.6
+    NIGHT = .65
     LAMP_AMT = .9
     DRIFT = .5
     NEAR_OP = .6

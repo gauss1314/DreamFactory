@@ -39,7 +39,7 @@ def _marks():
 class Shot(shore.ShoreShot):
     n = 192
     key = KEY
-    VER = 'v5'
+    VER = 'v10'
     SEED = 20
     EYE, FOCAL, CX, CY = EYE, FOCAL, CX, CY
     CAST = ('otter',)
@@ -49,7 +49,8 @@ class Shot(shore.ShoreShot):
     CAP_SIZES = (7., 3.5)
     ROCK_SIZES = (10, 5, 2.4)
     SUN_X = -250.
-    LAMP_R = 1.5
+    LAMP_R = 1.2
+    LAMP_BELOW = 2.2
     M = _marks()
 
     def after_rocks(self, cam, R):

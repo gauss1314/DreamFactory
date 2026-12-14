@@ -290,17 +290,20 @@ def footprints(img, prints, f, scale, light_dir=(-.6, -.8)):
     return img
 
 
-def lamp_light(h, w, x, y, R, f=0, flick=.05, power=1.6, ox=0, oy=0):
-    """a lamp's light falling off from its centre (no hard edge): (h, w) 0..1, with a slow deterministic flicker"""
+def lamp_light(h, w, x, y, R, f=0, flick=.05, power=1.6, ox=0, oy=0, below=1.15):
+    """a lamp's light falling off from its centre (no hard edge): (h, w) 0..1, with a slow deterministic flicker.
+    below: how much the pool is squashed under the flame (the ground seen in perspective is flatter than the walls)"""
     yy, xx = np.mgrid[0:h, 0:w].astype(f32)
-    d = np.sqrt((xx + ox - x) ** 2 + ((yy + oy - y) * 1.15) ** 2) / R
+    dy = yy + oy - y
+    d = np.sqrt((xx + ox - x) ** 2 + (dy * np.where(dy > 0, below, 1.15)) ** 2) / R
     k = 1 + flick * (math.sin(f * .9) * .6 + math.sin(f * 2.3 + 1.3) * .4)
     return (np.exp(-d ** power) * k).astype(f32)
 
 
-def cushion(img, q, th, seed, droop=.35, hump=.5, lit=1.0, ends=.25, rough=1.0, feather=0.):
+def cushion(img, q, th, seed, droop=.35, hump=.5, lit=1.0, ends=.25, rough=1.0, feather=0., dusk=0.):
     """a soft cushion of lying snow along a screen edge q ((n, 2), left to right): a lumpy rounded top standing `th`
-    px above the edge, its underside drooping over it, lit on top (PAL 4 -> 3), blue in the underside (PAL 2 -> 1),
+    px above the edge, its underside drooping over it, lit on top (PAL 4 -> 3), blue in the underside (PAL 2 -> 1;
+    dusk > 0 takes all of it that far down PAL),
     the two ends rounded off; painted in strokes that follow it.  -> img"""
     from lp.paint import repaint
     r = np.random.default_rng(seed)
@@ -329,12 +332,15 @@ def cushion(img, q, th, seed, droop=.35, hump=.5, lit=1.0, ends=.25, rough=1.0, 
     xx = np.arange(x0, x1)
     tt = np.interp(xx, x, top); bb = np.interp(xx, x, bot); ee = np.interp(xx, x, y)
     t = np.clip((yy - tt[None]) / np.maximum(bb - tt, 1)[None], 0, 1)
-    pal = [rgb(c) for c in PAL]
-    hi = pal[4] * lit + pal[3] * (1 - lit)
+    P = np.stack([rgb(c) for c in PAL])
+    def tone(i):            # PAL at a fractional index; dusk moves all three tones down the palette (later, in shade)
+        i = float(np.clip(i - dusk, 0, len(P) - 1.001)); k = int(i)
+        return P[k] + (i - k) * (P[k + 1] - P[k])
+    hi, body, low = tone(3 + lit), tone(3), tone(2)
     # lit top -> body -> the underside in shadow (a painter's three tones, softly joined)
-    c = hi[None, None] + smooth(.30, .55, t)[..., None] * (pal[3] - hi)[None, None]
+    c = hi[None, None] + smooth(.30, .55, t)[..., None] * (body - hi)[None, None]
     under = smooth(.0, .8, (yy - ee[None]) / np.maximum(bb - ee, 1)[None]) * (yy > ee[None] - 1)
-    c = c + under[..., None] * .75 * (pal[2] - c)
+    c = c + under[..., None] * .75 * (low - c)
     g = repaint(c.astype(f32), (max(2.5, th * .18), max(1.5, th * .09)), seed=seed + 1, angle=np.zeros(a.shape, f32), mask=a, thr=(0, .006), aspect=3.5,
                 jit=(.004, .012, .015), op=.85, dry=.3, curve=.6)
     if feather > 0:                      # lying on the ground: its foot melts into the snow it rises from

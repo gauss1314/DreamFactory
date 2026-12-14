@@ -36,7 +36,7 @@ def _marks():
 class Shot(shore.ShoreShot):
     n = 144
     key = KEY
-    VER = 'v10'
+    VER = 'v13'
     SEED = 30
     EYE, FOCAL, CX, CY = EYE, FOCAL, CX, CY
     CAST = ('gull',)
@@ -48,8 +48,9 @@ class Shot(shore.ShoreShot):
     CAP_SIZES = (12., 6.)
     ROCK_SIZES = (16, 8, 3.2)
     SUN_X = -300.
-    LAMP_R = 2.2
-    LAMP_AMT = 1.0
+    LAMP_R = .85
+    LAMP_ALBEDO = 1.2       # the lantern lies mostly on stone here, not on snow
+    LAMP_AMT = .9
     NEAR_OP = .55
     finish = dict(hal_amt=.14, vig=.16)
     M = _marks()
@@ -66,9 +67,9 @@ class Shot(shore.ShoreShot):
         rock leaning in over it from both sides (the gap narrows above its head), snow banked at their feet"""
         cr = lambda poly, sd, **k: shore.crag(H, W, poly, sd, **k)
         back = cr([(640, -60), (1110, -60), (1160, 852), (620, 852)], 301, tone=-2.3, cells=10, ledges=.4, sizes=(14, 7, 3))
-        jl = cr([(-90, 885), (-90, -90), (880, -90), (858, 110), (812, 330), (768, 520), (726, 700), (700, 868), (660, 885)], 302, tone=-.4, cells=26)
+        jl = cr([(-90, 885), (-90, -90), (880, -90), (858, 110), (812, 330), (768, 520), (726, 700), (700, 868), (660, 885)], 302, tone=1.6, cells=26)
         jr = cr([(990, -90), (1640, -90), (1760, 160), (1900, 330), (W + 90, 420), (W + 90, 880), (1180, 875), (1140, 760),
-                 (1118, 560), (1076, 330), (1030, 120)], 303, tone=.2, cells=24)
+                 (1118, 560), (1076, 330), (1030, 120)], 303, tone=1.4, cells=24)
         L = back
         for X in (jl, jr):
             L = X + L * (1 - X[..., 3:4])
@@ -95,7 +96,7 @@ class Shot(shore.ShoreShot):
             top = base - hump * ends
             t = (yy - top[None]) / np.maximum(base + 30 - top, 1)[None]           # 0 at the top, 1 at the foot
             a = np.clip((yy - top[None]) * 1.5, 0, 1) * np.clip((base[None] + 30 - yy) / 26, 0, 1)
-            col = (pal[4][None, None] * np.clip(1 - t * 2.5, 0, 1)[..., None] + pal[3][None, None] * np.clip(t * 2.5, 0, 1)[..., None])
+            col = (pal[3][None, None] * np.clip(1 - t * 2.5, 0, 1)[..., None] + pal[2][None, None] * np.clip(t * 2.5, 0, 1)[..., None])   # in the gap's shade
             sub = A[:, xs]; A[:, xs] = np.maximum(sub, a); C[:, xs] = np.where((a > sub)[..., None], col, C[:, xs])
         C = repaint(C, (12, 6, 3), seed=305, angle=np.full((H, W), 0.0, np.float32), mask=A, thr=(0, .006, .01), aspect=3.5, jit=(.004, .012, .015), op=.8, dry=.3, curve=.5)
         B = np.dstack([C * A[..., None], A])

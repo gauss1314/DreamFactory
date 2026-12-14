@@ -65,17 +65,19 @@ def cached(name, fn):
 
 
 # ================================================================= sky
-def sky_plate(h, w, hz, seed=1, sun_x=None, banks=True, oy=0, glow=1.0):
+def sky_plate(h, w, hz, seed=1, sun_x=None, banks=True, oy=0, glow=1.0, night=0.):
     """the winter dusk: blue-violet overhead to rose, an apricot line on the horizon, the afterglow brighter where the
-    sun went down; soft snow-cloud banks lit rose underneath; painted in broad horizontal strokes"""
+    sun went down; soft snow-cloud banks lit rose underneath; painted in broad horizontal strokes.
+    night (0..1): later in the same dusk -- the deep blue comes further down the sky, the rose and the apricot line
+    thin out (0 = s1's sky)"""
     x, y = grid(h, w)
     yy = y + oy
     t = np.clip(yy / max(hz, 1), 0, 1)
-    base = ramp(t ** 1.05, SKY)
+    base = ramp(t ** (1.05 + 1.6 * night), SKY)
     if sun_x is not None:
         d = np.sqrt(((x - sun_x) / 900.) ** 2 + ((yy - hz) / 260.) ** 2)
-        base = base + (np.exp(-d ** 1.5) * .14 * glow)[..., None] * (rgb('#f2c4a2') - base)
-    base = base + (np.exp(-np.maximum(0, hz - yy) / 16.) * .35)[..., None] * (rgb('#f4cfae') - base) * (yy <= hz + 2)[..., None]
+        base = base + (np.exp(-d ** 1.5) * .14 * glow * (1 - .5 * night))[..., None] * (rgb('#f2c4a2') - base)
+    base = base + (np.exp(-np.maximum(0, hz - yy) / 16.) * .35 * (1 - .4 * night))[..., None] * (rgb('#f4cfae') - base) * (yy <= hz + 2)[..., None]
     if banks:
         S = clouds.Sky(h, w, base, light=(-.4, .55, .7), seed=seed)
         T_hi = clouds.tones('#8a7ea8', '#6e6a9a', '#56568a', '#44457a')
@@ -303,10 +305,12 @@ def drifts(seed=5, x_range=(-12, 12), y_range=(-1, SEA_Y), dens=.28, scale=1.0):
     return H_
 
 
-def beach(cam, key, seed=5, x_range=(-12, 12), shade=None, drift=1.0):
+def beach(cam, key, seed=5, x_range=(-12, 12), shade=None, drift=1.0, tone=(.30, .16, .10), rose=(.22, '#c8a8c4'), haze=(.12, '#9a86aa'), lip='#c8bedc'):
     """the pebble beach under snow, from the camera out to the waterline: drifts (a world height field of soft mounds)
     lit from the dusk sky in three soft tones -- rose on the sides toward the afterglow, lavender on top, blue-violet in
     the lee -- grains of light on the lit snow, the wet dark strand at the edge.
+    tone = (lee value, + the tops, + the sides facing the light) on snow.PAL; rose / haze = (amount, colour) of the
+    afterglow on the lit sides and of the air over the far beach; lip = the drifts' lit crest line.
     -> straight rgb, mask (H, W) where the beach is (in front of SEA_Y), Ys"""
     h, w = cam.h, cam.w
     X, Y, t = cam.uv((0, 0, 0), (1, 0, 0), (0, 1, 0))
@@ -329,7 +333,7 @@ def beach(cam, key, seed=5, x_range=(-12, 12), shade=None, drift=1.0):
     lam0 = float(np.array([0, 0, 1.]) @ Ld)
     # three soft tones (a painter's simplification of the light, not a gradient)
     d = lam - lam0
-    v = .30 + .16 * smooth(-.04, -.025, d) + .10 * smooth(.008, .02, d) + .015 * fbm(h, w, (300, 90), (1, .5), seed + 1)
+    v = tone[0] + tone[1] * smooth(-.04, -.025, d) + tone[2] * smooth(.008, .02, d) + .015 * fbm(h, w, (300, 90), (1, .5), seed + 1)
     far = smooth(1.5, SEA_Y, Ys)
     v = v * (1 - .10 * far)
     pal = [rgb(c) for c in snow.PAL]
@@ -339,9 +343,9 @@ def beach(cam, key, seed=5, x_range=(-12, 12), shade=None, drift=1.0):
     P = np.stack(pal)
     col = P[i0] * (1 - fr) + P[i0 + 1] * fr
     # the sides toward the afterglow take its rose; the lee goes blue
-    col = col + (smooth(.008, .025, d) * .22)[..., None] * (rgb('#c8a8c4') - col)
+    col = col + (smooth(.008, .025, d) * rose[0])[..., None] * (rgb(rose[1]) - col)
     col = col + (smooth(-.03, -.05, d) * .25)[..., None] * (rgb('#4a4c86') - col)
-    col = col + (far * .12)[..., None] * (rgb('#9a86aa') - col)
+    col = col + (far * haze[0])[..., None] * (rgb(haze[1]) - col)
     # the strand: the snow gives out to wet dark shingle a metre before the water
     strand = smooth(SEA_Y - 1.1, SEA_Y - .3, Ys)
     col = col + strand[..., None] * (rgb('#2a2a4a') - col)
@@ -366,7 +370,7 @@ def beach(cam, key, seed=5, x_range=(-12, 12), shade=None, drift=1.0):
         wd = np.clip(cam.f / z * .006, .5, 3.0)
         for j0 in range(2, len(q) - 4, 4):
             seg = q[j0:j0 + 5]
-            cv.strokes(seg[None].astype(f32), np.array([float(wd[j0])]), rgb('#c8bedc'), op=np.array([r.uniform(.15, .4)]), dry=.4, seed=seed + k_ * 7 + j0, shape='round', bristle=.05)
+            cv.strokes(seg[None].astype(f32), np.array([float(wd[j0])]), rgb(lip), op=np.array([r.uniform(.15, .4)]), dry=.4, seed=seed + k_ * 7 + j0, shape='round', bristle=.05)
     g = cv.img
     lit = ((d > .008) & ok & (Ys < SEA_Y - 1.2)).astype(f32) * (1 - .7 * far)
     nn = int(lit.sum() / 900)
@@ -415,12 +419,14 @@ def pebbles(cam, seed=7, n=900, y_range=(5.5, SEA_Y + .1), x_range=(-9, 9), ligh
     return c.rgba()
 
 
-def lamp_on_background(img, Lm, amt=1.0, col=WARM, air=.10):
+def lamp_on_background(img, Lm, amt=1.0, col=WARM, air=.10, albedo=1.0, warm=1.0):
     """a lamp's warm light on what is already painted (its albedo): what it reaches turns toward albedo x warm light
-    (lavender snow goes cream-amber, dark rock goes umber, never blown out), and the air glows a little"""
-    c = rgb(col)
+    (lavender snow goes cream-amber, dark rock goes umber, never blown out), and the air glows a little.
+    albedo: how much brighter the surface really is than it was painted in the dusk shade (snow in deep shade is
+    still white snow under the flame); warm: > 1 deepens the flame's colour (c ** warm)"""
+    c = rgb(col) ** warm
     k = np.clip(Lm * amt, 0, 1)[..., None]
-    lit = 1 - np.exp(-img * c * 2.8)
+    lit = 1 - np.exp(-img * albedo * c * 2.8)
     lit = np.maximum(lit, img * .9)
     return img + k * (lit - img) + k * Lm[..., None] * air * c
 
@@ -579,9 +585,15 @@ class ShoreShot:
     ROCK_SIZES = (8, 4, 2)
     DRAPE = (.04, .14)
     SKIRT = 0.             # drifts banked at the rocks' feet (snow.caps skirt)
-    SNOW_VMAX = .62        # the brightest lying snow (on PAL): the shore is in dusk shade, the lantern is the light
+    SNOW_VMAX = .56        # the brightest lying snow (on PAL): the shore is in dusk shade, the lantern is the light
     SUN_X = -200.
     LAMP_R = 2.0           # the lantern's reach, in otter heights
+    LAMP_POW = 2.0         # its fall-off: a pool on the snow with a soft edge, the dusk shade beyond it
+    LAMP_BELOW = 1.15      # the pool on the ground below the flame is flatter (lamp_light below)
+    LAMP_ALBEDO = 1.5      # the shaded snow is still white under the flame
+    LAMP_WARM = 1.6
+    LAMP_EDGE = (.10, .60)  # the pool's edge: Lm remapped through smooth(a, b) so the warm and the blue meet over a
+                            # short soft edge, not a long grey mix of the two
     DABS = 0.
     TEX = .05              # the rocks' grain (island.paint_rocks tex)
     NEAR_OP = .8           # the out-of-focus flakes right by the lens
@@ -593,6 +605,13 @@ class ShoreShot:
     LAMP_AMT = .9          # how strongly the lantern warms what it reaches
     ROCK_LIGHT = (-.6, -.5, .6)   # the rocks' facets are modelled by the sky over the island behind us, to the west
     BEAMS = True           # the lamp is lit (world.lamp_on): its beams sweep over the sea
+    # later in the dusk than s1: the shore lies in the island's shade, the lying snow takes the shade tones of the
+    # colour script (#55588e, #7c7eb4), only the tops facing the sky reach toward #b4b4dc; the lantern is the light
+    NIGHT = .45            # sky_plate night (s2 .45, s4 .55, s5 .65: the sky goes on toward night shot by shot)
+    BEACH_TONE = (.10, .14, .10)
+    BEACH_ROSE = (.08, '#b08aa8')
+    BEACH_HAZE = (.22, '#565c8e')
+    BEACH_LIP = '#9c9ccc'
     finish = dict(hal_amt=.14, vig=.12)
     M = {}
 
@@ -624,9 +643,9 @@ class ShoreShot:
         light = np.array([-.65, .25, .7])
 
         def plate():
-            sky = sky_plate(H, W, self.CY, seed=sd_ + 20, sun_x=self.SUN_X) * np.array([.89, .955, 1.0], f32)
+            sky = sky_plate(H, W, self.CY, seed=sd_ + 20, sun_x=self.SUN_X, night=self.NIGHT) * np.array([.89, .955, 1.0], f32)
             sea, info = __import__('seascape').sea_plate(cam, SEA, sun_dir(k), seed=sd_ + 16, sky=sky, density=.8)
-            g, gm, _ = beach(cam, k, seed=sd_ + 4, shade=light, drift=self.DRIFT)
+            g, gm, _ = beach(cam, k, seed=sd_ + 4, shade=light, drift=self.DRIFT, tone=self.BEACH_TONE, rose=self.BEACH_ROSE, haze=self.BEACH_HAZE, lip=self.BEACH_LIP)
             img = sea * (1 - gm[..., None]) + g * gm[..., None]
             pb = pebbles(cam, seed=sd_ + 7, light=light)
             img = comp.over(img, pb)
@@ -717,8 +736,10 @@ class ShoreShot:
         if pos is not None and amt > 0:
             fx_, fy_ = pos
             R = self.LAMP_R * float(self.M.get('scale', 300))
-            Lm = snow.lamp_light(H, W, fx_, fy_, R, f=f) * amt
-            img = lamp_on_background(img, Lm, amt=self.LAMP_AMT, air=self.LAMP_AIR)
+            Lm = snow.lamp_light(H, W, fx_, fy_, R, f=f, power=self.LAMP_POW, below=self.LAMP_BELOW)
+            if self.LAMP_EDGE: Lm = smooth(self.LAMP_EDGE[0], self.LAMP_EDGE[1], Lm) * Lm ** .3
+            Lm = Lm * amt
+            img = lamp_on_background(img, Lm, amt=self.LAMP_AMT, air=self.LAMP_AIR, albedo=self.LAMP_ALBEDO, warm=self.LAMP_WARM)
         img = self.contact_shadows(img, acts)
         img = self.draw_props(img, f)
         for who in self.order(f):
