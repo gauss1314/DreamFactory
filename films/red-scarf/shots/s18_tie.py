@@ -15,10 +15,10 @@ import seascape as SS
 import world
 
 KEY = 's18'
-SET = G.GallerySet(KEY, 'a', dict(yaw=-20., eh=.35, er=1.2, focal=1590., hz=600.), 'sunset', sun_off=22., ver='v4',
+SET = G.GallerySet(KEY, 'a', dict(yaw=-20., eh=.35, er=1.2, focal=1590., hz=600.), 'sunset', sun_off=22., ver='v5',
                    banks=((1300, 520, 1400, 150, 181), (380, 560, 900, 90, 182), (1650, 250, 780, 170, 183), (700, 170, 560, 110, 184),
                           (150, 300, 420, 80, 185)),
-                   sky_seed=18, caps=.6, post_shadows=False)
+                   sky_seed=18, caps=.6, post_shadows=False, snow=False)
 OTTER_AZ, OTTER_R = -18.0, 2.50
 
 
@@ -82,8 +82,39 @@ class Shot(G.GalleryShot):
         flat = rgb('#9a7a9a') * a                       # in the shadow the flags go to one value: the stone, not its stains
         fl[..., :3] = fl[..., :3] * (1 - .6 * sh) + flat * .6 * sh
         fl[..., :3] = fl[..., :3] * (1 - .45 * sh) + fl[..., :3] * rgb('#6a5a9a') * .45 * sh * 1.2
+        fl = self._deblotch(fl)
         if not getattr(self.S, 'washed', False):
             self.S.floor, self.S.washed = fl, True
+            self.S.rail = self._glare_rail(self.S.rail)
+
+    @staticmethod
+    def _deblotch(fl):
+        """this close and this low the flags' stains and the wide joints read as dark blots: let the stone close over
+        anything darker than its surroundings and soften the rest into broad strokes of one warm stone"""
+        a = fl[..., 3]
+        on = (a > .02).astype(np.float32)
+        col = fl[..., :3] / np.maximum(a[..., None], 1e-4)
+        def mblur(c, s):
+            return cv2.GaussianBlur(c * on[..., None], (0, 0), s) / np.maximum(cv2.GaussianBlur(on, (0, 0), s)[..., None], 1e-4)
+        wide = mblur(col, 22)
+        lum, lw = col @ np.float32([.3, .59, .11]), wide @ np.float32([.3, .59, .11])
+        spot = np.clip((lw - lum - .025) / .06, 0, 1)
+        spot = cv2.GaussianBlur(cv2.dilate(spot, np.ones((5, 5), np.uint8)), (0, 0), 3)
+        k = np.clip(.30 + .70 * spot, 0, 1)[..., None]
+        col = col * (1 - k) + mblur(col, 6) * k * .6 + wide * k * .4
+        return np.dstack([col * a[..., None], a])
+
+    def _glare_rail(self, rail):
+        """the low sun eats into the iron: near it the bars go pale and thin in the glare, the far ones stay dark"""
+        sx, sy = self.S.sun
+        yy, xx = np.mgrid[0:H, 0:W].astype(np.float32)
+        g = np.exp(-(np.sqrt((xx - sx) ** 2 + ((yy - sy) * 1.25) ** 2) / 620.) ** 1.3)
+        a = rail[..., 3]
+        col = rail[..., :3] / np.maximum(a[..., None], 1e-4)
+        col = col + (g * .50)[..., None] * (rgb('#d88a86') - col)
+        col = col + .10 * (rgb('#8a6a98') - col)                      # a breath of the evening air over all the iron
+        a2 = a * (1 - .28 * g)
+        return np.dstack([col * a2[..., None], a2])
 
     def extra_far(self, img, f):
         img = self.road._glitter(img, f, amt=1.3, mask=self.S.seamask)
