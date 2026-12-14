@@ -63,7 +63,7 @@ ALB = {M_FLOOR: '#8a6248', M_STONE: '#8a7c80', M_MORTAR: '#5e5262', M_BOARD: '#8
 CAMS = {
     's6': dict(eye=(0.0, -.60, .42), target=(-.55, 1.30, .50), f=1150),
     's9': dict(eye=(.25, -.10, .48), target=(-.05, 1.95, .62), f=1200),
-    's8': dict(eye=(.22, 1.10, 1.42), target=(.38, 2.42, 1.27), f=1450),       # the window close, a little from above so the sill outside shows
+    's8': dict(eye=(.22, 1.10, 1.42), target=(.40, 2.42, 1.29), f=1720),       # the window close, a little from above so the sill outside shows
 }
 
 
@@ -663,9 +663,9 @@ def preview(key, out):
 VIOLET = rgb('#2e2236')
 
 
-def _finish_plate(img, Lsum, violet=.35):
-    """shadows end in violet, never black; in the dark the brush loses its edges, in the light they stay"""
-    img = 1 - (1 - np.clip(img, 0, 1.4)) * (1 - VIOLET * violet)
+def _finish_plate(img, Lsum, violet=.35, col=None):
+    """shadows end in violet (or col), never black; in the dark the brush loses its edges, in the light they stay"""
+    img = 1 - (1 - np.clip(img, 0, 1.4)) * (1 - (VIOLET if col is None else col) * violet)
     lost = 1 - smooth(.10, .45, Lsum)
     soft = cv2.GaussianBlur(img, (0, 0), 2.2)
     return (img * (1 - .75 * lost[..., None]) + soft * (.75 * lost[..., None])).astype(f32)

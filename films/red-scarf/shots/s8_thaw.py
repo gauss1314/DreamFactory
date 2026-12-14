@@ -28,7 +28,7 @@ ICE_Y = OUT_Y - .018                 # icicles hang from the lintel's front edge
 TIP_Z = LINTEL_Z - .255
 GRAV = 9.81
 MOUND = .055                         # the lump of clear ice the drips have built on the sill under the icicle
-VER = 'v8'
+VER = 'v9'
 
 
 def _px(p):
@@ -108,11 +108,14 @@ def _outside(seed=81):
     is_sea = ~is_g & (el < sea_el)
     # bare ground: winter grass and heather, grey rocks breaking through, darker wet earth in the hollows
     rk = smooth(.55, .70, rock + .12 * fine)
-    grass = ramp(np.clip(.5 + .3 * big + .05 * fine, 0, 1), [(0, '#625c56'), (.5, '#7e7666'), (1, '#9a8e76')])   # winter straw, not green
+    grass = ramp(np.clip(.5 + .3 * big + .05 * fine, 0, 1), [(0, '#5a5a62'), (.5, '#767480'), (1, '#928c8c')])   # winter straw under a white sky, not green
     stone = ramp(np.clip(.5 + .3 * rock, 0, 1), [(0, '#5a5668'), (.6, '#7a7688'), (1, '#9894a4')])
     bare = grass * (1 - rk[..., None]) + stone * rk[..., None]
     wet = smooth(.4, .9, -big) * (1 - rk) * .5
-    bare = bare * (1 - wet[..., None]) + rgb('#544a50') * wet[..., None]
+    bare = bare * (1 - wet[..., None]) + rgb('#4a4c5e') * wet[..., None]
+    # thawing ground is wet all over at midday: it gives back the white sky, most where it lies wettest
+    sheen = (.22 + .45 * wet)[..., None]
+    bare = bare * (1 - sheen) + rgb('#b8c4de') * sheen
     # snowy: soft drifts, lit tops faintly rose, hollows blue; the boulder tops stay dark where they break through
     sh = np.clip(.55 + .12 * fine + .3 * big, 0, 1)
     snow = ramp(sh, [(0, '#9aa4cc'), (.45, '#c4cae6'), (.8, '#e2e4f4'), (1, '#eee8f0')])
@@ -131,7 +134,7 @@ def _outside(seed=81):
     sea = ramp(seaq, [(0, '#aab6cc'), (.3, '#7c90ae'), (1, '#5e7498')]) * (1 + .04 * sw[..., None])
     sea = sea + (smooth(1.1, 1.5, sw) * (1 - seaq) * .22)[..., None] * rgb('#e8eef8')
     # sky: cold white low, pale blue up
-    sky = ramp(np.clip((el - sea_el) / .45, 0, 1), [(0, '#e6eaf2'), (.3, '#c8d2e6'), (1, '#98aacc')])
+    sky = ramp(np.clip((el - sea_el) / .45, 0, 1), [(0, '#dae2f0'), (.3, '#c0cce6'), (1, '#90a4cc')])
     snowy = np.where(is_g[..., None], snowy, np.where(is_sea[..., None], sea, sky))
     bare = np.where(is_g[..., None], bare, np.where(is_sea[..., None], sea, sky))
     # the shore line where ground meets sea: a dark lip of rock
@@ -215,21 +218,26 @@ class Shot:
         win = CT.stepped(S.lights('window', keep=.5) * 2.3, S.tx)
         rev = (S.mat == CT.M_REVEAL)
         win = np.where(rev, np.minimum(win, .62) * (.93 + .07 * S.tx * 6), win)    # the white reveal, not blown
-        day = A * (amb[..., None] * rgb('#a09088') * .95 + win[..., None] * rgb('#c8d2e6') * 1.25)
+        # by day the room is lit by the sky in the window: a cold, high ambient (a white winter sky, not the stove)
+        day = A * (amb[..., None] * rgb('#7a9ad8') * 1.40 + win[..., None] * rgb('#c8d2e6') * 1.35)
         dim = A * (amb[..., None] * rgb('#3e3c5c') * .95 + win[..., None] * rgb('#66729e') * .85)
         # the bright reveal and sill throw a cold bounce back onto the wall round the opening, falling off with distance
         opening = np.isin(S.mat, (CT.M_REVEAL, CT.M_SILL, CT.M_GLASS, CT.M_FRAME)).astype(np.uint8)
         dist = cv2.distanceTransform(1 - opening, cv2.DIST_L2, 5).astype(f32)
         wall = np.isin(S.mat, (CT.M_BOARD, CT.M_STONE, CT.M_MORTAR, CT.M_SHELF, CT.M_JAR)).astype(f32)
-        bounce = CT.stepped(np.exp(-dist / 420.) * wall * .55, S.tx)
-        day = day + A * bounce[..., None] * rgb('#c4cce4') * .9
+        bounce = CT.stepped(np.exp(-dist / 560.) * wall * .65, S.tx)
+        day = day + A * bounce[..., None] * rgb('#c4cce4') * 1.2
         dim = dim + A * bounce[..., None] * rgb('#5a6290') * .35
         Ls = amb * .3 + win * .5 + bounce * .5
-        day = CT._finish_plate(day, Ls * 1.6, .22)
+        day = CT._finish_plate(day, Ls * 1.6, .30, rgb('#3c4c78'))   # by day the shadows end in the sky's blue, not violet
         dim = CT._finish_plate(dim, Ls * .7, .35)
         # a cold daylit room: the colours sit back in the bright air
         g = day.mean(-1, keepdims=True)
-        day = 1 - (1 - (g + (day - g) * .97)) * (1 - rgb('#dce2ee') * .07)   # still the wood of s6/s9, only cooler
+        # (still the wood of s6/s9, only cooler: the browns go grey-violet in the sky light, the air is pale and cold)
+        cold = 1 - (1 - (g + (day - g) * .88)) * (1 - rgb('#a8bce6') * .16)
+        # the window frame keeps its own warm wood (#6a5048 under the sky light): only half the cold air on it
+        fr = (S.mat == CT.M_FRAME)[..., None]
+        day = np.where(fr, (g + (day - g) * 1.15) * .55 + cold * .45, cold)
         return day.astype(f32), dim.astype(f32)
 
     def ice_set(self):
