@@ -234,10 +234,16 @@ class Shot:
         # a cold daylit room: the colours sit back in the bright air
         g = day.mean(-1, keepdims=True)
         # (still the wood of s6/s9, only cooler: the browns go grey-violet in the sky light, the air is pale and cold)
+        pre = day
         cold = 1 - (1 - (g + (day - g) * .88)) * (1 - rgb('#a8bce6') * .16)
         # the window frame keeps its own warm wood (#6a5048 under the sky light): only half the cold air on it
         fr = (S.mat == CT.M_FRAME)[..., None]
         day = np.where(fr, (g + (day - g) * 1.15) * .55 + cold * .45, cold)
+        # the hank of rope (light straw in the albedo) keeps its straw colour too, so it reads as the rope of s6/s9
+        Ab = S.f32('A')
+        straw = np.clip((Ab[..., 0] - Ab[..., 2] - .14) / .10, 0, 1) * np.clip((Ab.mean(-1) - .42) / .12, 0, 1)
+        straw = cv2.GaussianBlur(straw.astype(f32), (0, 0), 1.0)[..., None]
+        day = day * (1 - straw) + (g + (pre - g) * 1.25) * straw
         return day.astype(f32), dim.astype(f32)
 
     def ice_set(self):
