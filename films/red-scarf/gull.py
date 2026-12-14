@@ -439,9 +439,14 @@ def build(P, V, adult=False):
     Rh = Rb @ rot((0, 1, 0), P['hyaw']) @ rot((0, 0, 1), P['hpitch']) @ rot((1, 0, 0), P['hroll'])
     H = lambda q: hd + Rh @ np.asarray(q, float)
     fr_h = (V.p(hd), V.M @ Rh)
-    hp = [Ell(H([0, 0, 0]), (14.2, 13.2, 13.0), Rh, mat_head(adult), fr_h),
+    # not a ball: a longer, lower skull with a sloping forehead that runs down into the base of the bill, and a
+    # rounder nape behind; the loral wedge fills the step between the brow and the bill
+    Rf = Rh @ rot((0, 0, 1), -.42)
+    hp = [Ell(H([-.5, .3, 0]), (14.6, 12.4, 12.6), Rh, mat_head(adult), fr_h),
           Ell(H([4.5, -3.5, 0]), (10.5, 9.5, 11.0), Rh, mat_head(adult), fr_h),
-          Ell(H([-4.0, -3.0, 0]), (10.5, 10.0, 11.5), Rh, mat_head(adult), fr_h)]
+          Ell(H([-4.5, -2.5, 0]), (10.8, 10.4, 11.6), Rh, mat_head(adult), fr_h),
+          Ell(H([8.2, 2.2, 0]), (9.8, 6.6, 8.6), Rf, mat_head(adult), fr_h),
+          Ell(H([11.0, -1.0, 0]), (5.6, 5.0, 6.4), Rf, mat_head(adult), fr_h)]
     pieces.append(Piece('head', hp, 'pale', k=2.4, kz=1.2, tuft_amp=1.1, tuft_freq=.42, jag=.1,
                         tufts=(lambda PL: np.clip((PL[1] - 7.0) / 4, 0, 1) * np.clip((2 - PL[0]) / 6, 0, 1)) if not adult else None))
     # ---- beak: upper mandible with a small hook, lower mandible on a hinge (gape)

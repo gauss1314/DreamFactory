@@ -173,13 +173,15 @@ def act_s3(f, M):
     # hurt left wing hanging loose.  The lantern's light comes in from the right
     cower = G.pose(**HURT, puff=1.0, body=(0.0, 16.5, 0.0), head=(12.0, 37.5, 0.0), pitch=.06, hyaw=-.25, hpitch=-.14,
                    squint=.55, snow=1.0, blink=.25, tail=-.12, tuck=1.0)   # legs folded under the belly
-    back = G.pose(cower, head=(9.0, 37.0, 0.0), pitch=.0, hyaw=.55, hpitch=-.05, squint=.15, blink=0.0, puff=1.1)
+    back = G.pose(cower, head=(9.0, 37.0, 0.0), pitch=.0, hyaw=.85, hpitch=-.05, squint=.15, blink=0.0, puff=1.1)
     # the hiss: it does not stand up; it thrusts the head out low at the light with the beak wide, every feather on
     # end, and half opens the good wing out to the side (low, not raised), the bad one sagging open
-    threat = G.pose(cower, body=(0.0, 18.0, 0.0), head=(25.0, 45.0, 0.0), pitch=.14, hyaw=.75, hpitch=.12, gape=1.0,
-                    squint=0.0, blink=0.0, puff=1.5, wR_spread=.38, wR_roll=.12, wR_sweep=.15, wR_bend=.3, wR_twist=-.6,
-                    wL_spread=.26, wL_roll=-.1, tail=.08, tailfan=.7)
-    wary = G.pose(cower, head=(13.0, 38.5, 0.0), hyaw=.45, hpitch=-.06, squint=.2, blink=0.0, puff=1.15)
+    # the good (far) wing comes up half open over the back: the arm raised, the wrist bent forward, the hand swept
+    # back with the primaries fanned apart, its upper surface turned to us; the head turns three-quarters to the light
+    threat = G.pose(cower, body=(0.0, 18.0, 0.0), head=(25.0, 45.0, 0.0), pitch=.14, hyaw=1.2, hpitch=.12, gape=1.0,
+                    squint=0.0, blink=0.0, puff=1.5, wR_spread=.66, wR_roll=.9, wR_sweep=.6, wR_bend=.35, wR_twist=.3,
+                    wR_crook=.7, wR_fan=1.6, wL_spread=.26, wL_roll=-.1, tail=.08, tailfan=.7)
+    wary = G.pose(cower, head=(13.0, 38.5, 0.0), hyaw=.8, hpitch=-.06, squint=.2, blink=0.0, puff=1.15)
     P = keys(t, [(0.0, cower), (1.3, cower), (1.75, back), (1.92, back), (2.0, threat), (2.55, threat), (3.2, wary), (6.0, wary)])
     if 2.0 <= t < 2.6:
         P = dict(P); P['gape'] = P['gape'] * (.85 + .15 * (1 if (d // 2) % 2 else 0))   # the hiss trembles
@@ -191,8 +193,36 @@ def act_s3(f, M):
     sv = shiver(d, amp)
     P = dict(P); P['roll'] = P['roll'] + .025 * sv
     yaw = math.pi / 2 + .45
+    # it sits back inside the gap, not on the open snow in front of it: a little deeper (higher on screen, smaller),
+    # its rear under the right-hand jaw (the shot hands that jaw over as M['gull_clip']), only the front half and the
+    # hanging left wing out in the mouth of the gap
+    gs = float(M.get('gull_scale', 420))
+    tx, ty = tx + S3_IN[0] * gs, ty + S3_IN[1] * gs
+    k = k * S3_IN[2]
     V = G.view_at(G.feet_body(P), tx + 1.2 * sv, ty, k, yaw=yaw, tilt=.12)
-    return Perf(V, P, gx=tx, gy=ty)
+    pf = Perf(V, P, gx=tx, gy=ty)
+    pf.post = gap_shade
+    return pf
+
+
+S3_IN = (.42, -.03, .82)    # the gull's seat in the gap: dx, dy (x gull_scale) and size, from the mark M['gull']
+
+
+def gap_shade(buf, X0, Y0, M):
+    """down in the crevice the gull is in the gap's shade: only the lantern, low from the right, reaches it, so it
+    falls off toward the left (the head side, deeper in) and toward the top (under the overhang); cool, not grey"""
+    h, w = buf.shape[:2]
+    a = buf[..., 3]
+    ys, xs = np.nonzero(a > .05)
+    if xs.size == 0: return buf
+    xl, xr, yt, yb = xs.min(), xs.max(), ys.min(), ys.max()
+    u = np.clip((np.arange(w, dtype=f32) - xl) / max(1, xr - xl), 0, 1)[None, :]
+    v = np.clip((np.arange(h, dtype=f32) - yt) / max(1, yb - yt), 0, 1)[:, None]
+    m = (.70 + .26 * u) * (.88 + .12 * v)
+    dark = rgb('#2a2a52')
+    out = buf.copy()
+    out[..., :3] = buf[..., :3] * m[..., None] + (1 - m)[..., None] * .35 * dark[None, None] * a[..., None]
+    return out
 
 
 # ================================================================== s4: the red scarf
@@ -664,7 +694,21 @@ def draw(img, key, f, M):
         G.silhouette(img, p.V, p.P, p.sil, adult=False, seed=sd, rim=getattr(p, 'rim', None))
         return img
     env = p.env or env_for(key, M)
-    G.draw(img, p.V, p.P, env, seed=sd, scarf=p.scarf, extra=p.extra, clip=p.clip, lw=p.lw)
+    post = getattr(p, 'post', None)
+    if post is None:
+        G.draw(img, p.V, p.P, env, seed=sd, scarf=p.scarf, extra=p.extra, clip=p.clip, lw=p.lw)
+        return img
+    # a layer pass: shade the whole bird at once, then let the shot's foreground (M['gull_clip']) cover it
+    buf, X0, Y0, _ = G.draw(img, p.V, p.P, env, seed=sd, scarf=p.scarf, extra=p.extra, clip=p.clip, lw=p.lw, ret_layer=True)
+    buf = post(buf, X0, Y0, M)
+    Hh, Ww = img.shape[:2]
+    x0, y0 = max(0, X0), max(0, Y0); x1, y1 = min(Ww, X0 + buf.shape[1]), min(Hh, Y0 + buf.shape[0])
+    if x1 <= x0 or y1 <= y0: return img
+    s = buf[y0 - Y0:y1 - Y0, x0 - X0:x1 - X0]
+    fc = M.get('gull_clip')
+    if callable(fc):
+        s = s * np.asarray(fc(x0, y0, x1 - x0, y1 - y0), f32)[..., None]
+    img[y0:y1, x0:x1] = img[y0:y1, x0:x1] * (1 - s[..., 3:4]) + s[..., :3]
     return img
 
 
