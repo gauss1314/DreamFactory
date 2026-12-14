@@ -720,8 +720,13 @@ def act_s9(f, M):
         up_ = seg(d, ofe - 4, ofe)
         yy = 3.2 + 7.0 * (1 - sl) + 6.0 * up_
         sw = 1.6 * math.sin(d / 4.0)      # the hanging end sways a little while it laughs
-        ring = [[-2.0 + sw, yy - 36, -17.6], [-.5 + .5 * sw, yy - 24, -17.0], [1.2, yy - 11, -16.2], [3.0, yy, -14.5], [9.5, yy + .8, -10.5], [13.8, yy + 1.2, -4.0], [14.2, yy + 1.2, 3.0],
-                [10.5, yy + .8, 10.0], [3.0, yy, 14.5], [1.0, yy - 12, 16.0], [0.0, yy - 25, 16.8]]
+        # soft: the band rounds over the side of the head (no corner), sags a little across the eyes, and each
+        # hanging end swings like a pendulum, lagging more toward its fringe
+        sw2 = 1.6 * math.sin(d / 4.0 - .9)
+        ring = [[-3.0 + 1.7 * sw, yy - 38, -16.4 - .4 * sw], [-1.6 + 1.0 * sw, yy - 28, -17.2], [.2 + .4 * sw, yy - 18, -17.5], [2.0, yy - 9.5, -17.0],
+                [3.8, yy - 3.2, -15.6], [6.4, yy - .2, -13.4], [10.0, yy + .6, -9.8], [13.2, yy, -4.5], [14.0, yy - .7, .5], [13.4, yy - .2, 5.0],
+                [10.0, yy + .6, 9.8], [6.4, yy - .2, 13.4], [3.8, yy - 3.2, 15.6], [2.0, yy - 9.5, 17.0], [.2 + .4 * sw2, yy - 18, 17.5],
+                [-1.4 + 1.0 * sw2, yy - 27, 17.2], [-2.6 + 1.6 * sw2, yy - 35, 16.6]]
         Q = np.array([Hq(q) for q in ring])
         zc = V.p(hd)[2]
         vis = Q[:, 2] >= zc - 2.0 * k
@@ -729,7 +734,7 @@ def act_s9(f, M):
         idx = np.where(vis)[0]
         path = Q[idx[0]:idx[-1] + 1, :2] if len(idx) > 1 else Q[4:6, :2]
         cut = (idx[0] > 0 if len(idx) > 1 else True, idx[-1] < len(ring) - 1 if len(idx) > 1 else True)
-        fn = SC.band_fn(spl(path, n=6), SC.WIDTH_REL * H_otter(M) * .85, env, seed=9 + d // 2, twist=lambda u: .15 * math.sin(u * 4 + 1),
+        fn = SC.band_fn(spl(path, n=6), SC.WIDTH_REL * H_otter(M) * .78, env, seed=9 + d // 2, twist=lambda u: .15 * math.sin(u * 4 + 1),
                         fringe=(not cut[0], not cut[1]))
         extra.append(('front', fn))
     return Perf(x, G, k, yaw, P, tilt=.08, props=extra, points=pts, env=env)
