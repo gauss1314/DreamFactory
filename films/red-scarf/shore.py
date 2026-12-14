@@ -590,9 +590,10 @@ class ShoreShot:
     LAMP_R = 2.0           # the lantern's reach, in otter heights
     LAMP_POW = 2.0         # its fall-off: a pool on the snow with a soft edge, the dusk shade beyond it
     LAMP_BELOW = 1.15      # the pool on the ground below the flame is flatter (lamp_light below)
+    LAMP_ABOVE = 1.15
     LAMP_ALBEDO = 1.5      # the shaded snow is still white under the flame
     LAMP_WARM = 1.6
-    LAMP_EDGE = (.10, .60)  # the pool's edge: Lm remapped through smooth(a, b) so the warm and the blue meet over a
+    LAMP_EDGE = (.05, .60)  # the pool's edge: Lm remapped through smooth(a, b) so the warm and the blue meet over a
                             # short soft edge, not a long grey mix of the two
     DABS = 0.
     TEX = .05              # the rocks' grain (island.paint_rocks tex)
@@ -612,6 +613,7 @@ class ShoreShot:
     BEACH_ROSE = (.08, '#b08aa8')
     BEACH_HAZE = (.22, '#565c8e')
     BEACH_LIP = '#9c9ccc'
+    PRINT_TONES = ('#4a4c82', '#36386c', '#8e8ec4')   # footprints' near wall, floor, lit far rim
     finish = dict(hal_amt=.14, vig=.12)
     M = {}
 
@@ -729,14 +731,14 @@ class ShoreShot:
         if B is not None:
             img = comp.screen(img, (B * .30)[..., None] * rgb(BEAM))
         glow = None
-        img = snow.footprints(img, self.prints, f, float(self.M.get('scale', 300)))
+        img = snow.footprints(img, self.prints, f, float(self.M.get('scale', 300)), tones=self.PRINT_TONES)
         acts = self.actors_raw(f)
         pos, amt = self.lantern(f, acts)
         Lm = None
         if pos is not None and amt > 0:
             fx_, fy_ = pos
             R = self.LAMP_R * float(self.M.get('scale', 300))
-            Lm = snow.lamp_light(H, W, fx_, fy_, R, f=f, power=self.LAMP_POW, below=self.LAMP_BELOW)
+            Lm = snow.lamp_light(H, W, fx_, fy_, R, f=f, power=self.LAMP_POW, below=self.LAMP_BELOW, above=self.LAMP_ABOVE)
             if self.LAMP_EDGE: Lm = smooth(self.LAMP_EDGE[0], self.LAMP_EDGE[1], Lm) * Lm ** .3
             Lm = Lm * amt
             img = lamp_on_background(img, Lm, amt=self.LAMP_AMT, air=self.LAMP_AIR, albedo=self.LAMP_ALBEDO, warm=self.LAMP_WARM)

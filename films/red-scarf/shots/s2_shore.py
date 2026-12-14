@@ -50,6 +50,7 @@ class Shot(shore.ShoreShot):
     ROCK_SIZES = (10, 5, 2.4)
     SUN_X = -250.
     LAMP_R = 1.2
+    LAMP_ABOVE = 1.7
     LAMP_BELOW = 2.2
     M = _marks()
 

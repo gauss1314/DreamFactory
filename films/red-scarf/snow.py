@@ -257,7 +257,7 @@ def caps(cam, rocks, light, key='s1', seed=1, drape=(.10, .34), sizes=(5.0, 2.5)
 
 
 # ================================================================= footprints
-def footprints(img, prints, f, scale, light_dir=(-.6, -.8)):
+def footprints(img, prints, f, scale, light_dir=(-.6, -.8), tones=None):
     """prints: [(x, y, f_down, side, facing)] in screen px; draw every print whose foot came down at or before f.
     A print is a small oval dent: its far wall catches the light, its floor and near wall sit in blue shadow."""
     if not prints: return img
@@ -268,6 +268,9 @@ def footprints(img, prints, f, scale, light_dir=(-.6, -.8)):
     if x1 <= x0 or y1 <= y0: return img
     c = Cel(x1 - x0, y1 - y0, x0, y0, ss=2)
     sh, hi = rgb('#55588e'), rgb('#e4e0f4')
+    wall, floor_c = mix(sh, rgb('#7c7eb4'), .25), rgb('#3e4078')
+    if tones is not None:      # (wall, floor, rim): prints in snow that is itself in shade, later in the dusk
+        wall, floor_c, hi = [rgb(c) for c in tones]
     for (x, y, fd, side, facing) in sel:
         rr = np.random.default_rng(int(x * 7 + y * 13) & 0xffff)
         L = scale * .062 * rr.uniform(.85, 1.1); Wd = L * .7          # an otter's hind paw: ~5 cm long
@@ -275,9 +278,9 @@ def footprints(img, prints, f, scale, light_dir=(-.6, -.8)):
         sq = .48                                   # seen from low: an oval squashed in depth
         jit = 1 + rr.uniform(-.08, .08, 14)
         P = np.c_[x + L * np.cos(t) * (1 + .12 * np.cos(2 * t)) * jit, y + Wd * sq * np.sin(t) * jit]
-        c.fill(spl(P, closed=True, n=3), mix(sh, rgb('#7c7eb4'), .25), .85)
+        c.fill(spl(P, closed=True, n=3), wall, .85)
         floor = np.c_[x + L * .74 * np.cos(t), y + Wd * sq * .62 * np.sin(t) - Wd * sq * .22]
-        c.fill(spl(floor, closed=True, n=3), rgb('#3e4078'), .7)
+        c.fill(spl(floor, closed=True, n=3), floor_c, .7)
         # toes: three little dents at the leading end
         for k in (-1, 0, 1):
             tx = x + facing * L * .95; ty = y + k * Wd * sq * .45
@@ -290,12 +293,13 @@ def footprints(img, prints, f, scale, light_dir=(-.6, -.8)):
     return img
 
 
-def lamp_light(h, w, x, y, R, f=0, flick=.05, power=1.6, ox=0, oy=0, below=1.15):
+def lamp_light(h, w, x, y, R, f=0, flick=.05, power=1.6, ox=0, oy=0, below=1.15, above=1.15):
     """a lamp's light falling off from its centre (no hard edge): (h, w) 0..1, with a slow deterministic flicker.
-    below: how much the pool is squashed under the flame (the ground seen in perspective is flatter than the walls)"""
+    below / above: how much the pool is squashed under / over the flame (the ground seen in perspective is flatter
+    than a wall; over the flame on a low shot lies the far shore, further from the lamp than it looks)"""
     yy, xx = np.mgrid[0:h, 0:w].astype(f32)
     dy = yy + oy - y
-    d = np.sqrt((xx + ox - x) ** 2 + (dy * np.where(dy > 0, below, 1.15)) ** 2) / R
+    d = np.sqrt((xx + ox - x) ** 2 + (dy * np.where(dy > 0, below, above)) ** 2) / R
     k = 1 + flick * (math.sin(f * .9) * .6 + math.sin(f * 2.3 + 1.3) * .4)
     return (np.exp(-d ** power) * k).astype(f32)
 

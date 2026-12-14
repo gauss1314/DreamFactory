@@ -223,13 +223,16 @@ def paint_cottage(cam, seed=50):
         xx2 = (np.arange(W, dtype=f32)[None, :] - (cx0 + cx1) / 2) / max(cx1 - cx0, 1)
         gls = np.clip(.78 + .3 * yy2 - .5 * xx2 ** 2, .55, 1.05)
         gls = gls * (1 + .06 * fbm(H, W, (30, 10), (1, .5), seed + 9))
-        g = g * (1 - win_m[..., None]) + (g * gls[..., None]) * win_m[..., None]
+        # the glass glows: amber at the dim top corners to a pale warm core low in the middle, no stone grain in it
+        u = np.clip((gls - .55) / .5, 0, 1)[..., None]
+        glass = rgb('#d8904c') + u * (rgb('#ffe2a8') - rgb('#d8904c'))
+        g = g * (1 - win_m[..., None]) + glass * win_m[..., None]
         halo = cv2.GaussianBlur(win_m, (0, 0), 38) * wall * (1 - win_m)
         g = g + (halo * .55)[..., None] * (rgb('#ffb867') - g) * .5
     return np.dstack([g * A[..., None], A]), dm, win_m
 
 
-DUSK = .8                  # the set's snow is later in the dusk than s1's: its tones one step down snow.PAL
+DUSK = 1.2                 # the set's snow is later in the dusk than s1's: its tones one step down snow.PAL
 
 
 def paint_snow(cam, img, A, seed=60):
@@ -258,7 +261,7 @@ def paint_snow(cam, img, A, seed=60):
     ys_, xs_ = np.nonzero(A[::9, ::9] > .9)
     m = len(xs_)
     if m:
-        k = r.choice(m, min(m, 70), replace=False)
+        k = r.choice(m, min(m, 30), replace=False)
         X = xs_[k] * 9.; Y = ys_[k] * 9.
         cv.strokes(arcs(X, Y, r.normal(0, .12, len(k)), r.uniform(8, 18, len(k)), 0), r.uniform(2, 3.5, len(k)), pal[2], op=r.uniform(.35, .7, len(k)), seed=seed + 9, shape='round')
     return cv.img
@@ -322,7 +325,7 @@ def paint_door(seed=80):
 class Shot(shore.ShoreShot):
     n = 144
     key = KEY
-    VER = 'v14'
+    VER = 'v16'
     SEED = 50
     EYE, FOCAL, CX, CY = EYE, FOCAL, CX, CY
     TOWER = TOWER

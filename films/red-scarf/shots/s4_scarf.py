@@ -49,6 +49,7 @@ class Shot(shore.ShoreShot):
     ROCK_SIZES = (12, 6, 2.6)
     SUN_X = -300.
     LAMP_R = 1.0
+    LAMP_ABOVE = 1.7
     LAMP_BELOW = 1.9
     NIGHT = .55
     LAMP_AMT = .9
