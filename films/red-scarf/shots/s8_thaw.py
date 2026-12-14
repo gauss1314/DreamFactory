@@ -305,7 +305,9 @@ class Shot:
             cel.fill(spl(np.vstack([back, top[::-1][::-1]]), closed=True), L('#aab2d8'))
             cel.fill(spl(np.vstack([top, frt]), closed=True), L('#c8cce8'))
             crest = _pj(np.c_[xs, np.full(30, yb + .03), SILL_Z + hh * .92])
-            cel.line(crest[hh > .004], 2.4, L('#eef0fa'), taper=(.2, .2), seed=5, alpha=.8)
+            ridge = crest[hh > .004]
+            if len(ridge) >= 2:   # late in the thaw only a speck is left: no line to draw
+                cel.line(ridge, 2.4, L('#eef0fa'), taper=(.2, .2), seed=5, alpha=.8)
         # the ice lump under the dripping icicle: low, lopsided, clear (the view shows through it), a bright rim on top
         a = np.linspace(0, math.pi, 17)
         bump = 1 + .07 * np.sin(a * 2 + .5)
