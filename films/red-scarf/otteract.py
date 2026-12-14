@@ -1179,6 +1179,9 @@ def act_s19(f, M):
     # 7.5 s: the head follows the shape through the beam, right to left, a little further round and up
     trk = seg(d, glimpse, glimpse + 22, e=lambda t: t)
     head_abs += .22 * trk
+    # then, smiling, the face comes back round toward us a little (so the smile reads), still looking out
+    back_ = seg(d, glimpse + 24, glimpse + 46)
+    head_abs -= .50 * back_
     P = O.pose()
     P = shift(P, du=-1.6 * math.sin(PI * tb_))
     # wiping: small slow circles on the glass with the scarf's corner, the head down over the paw
@@ -1200,8 +1203,8 @@ def act_s19(f, M):
     P['pawL'] = (11.0, 42.0, -8.0); P['elbL'] = (0, -.5, -1)
     # the look: down at the paw while it wipes (eyes following the circles), then out of the window
     lw_ = seg(d, call + 2, call + 14)
-    P['hpitch'] = -.12 * (1 - lw_) + .06 * lw_ + .07 * trk
-    P['look'] = ((.5 + .1 * math.cos(ph) * hold) * (1 - lw_) + .75 * lw_, -.45 * (1 - lw_) + (.05 + .12 * trk) * lw_)
+    P['hpitch'] = -.26 * (1 - lw_) + .06 * lw_ + .07 * trk - .05 * back_
+    P['look'] = ((.5 + .1 * math.cos(ph) * hold) * (1 - lw_) + (.75 + .25 * back_) * lw_, -.6 * (1 - lw_) + (.05 + .12 * trk) * lw_)
     P['hyaw'] = float(np.clip(yaw - head_abs, -1.3, 1.3))
     P['hroll'] = .05 * (1 - lw_)
     P['ears'] = keys(d, [(0, 0.0), (call, 0.0), (call + 2, -.35), (call + 30, -.15), (glimpse, -.15), (glimpse + 2, -.4), (glimpse + 40, -.1), (glimpse + 60, .05)])
@@ -1210,6 +1213,7 @@ def act_s19(f, M):
     P['mouth'] = .22 * oh
     sm = seg(d, glimpse + 12, glimpse + 30)
     P['smile'] = sm; P['squint'] = .5 * sm
+    P['mouth'] = max(P['mouth'], .12 * sm)
     P = lean(P, .04 * seg(d, call + 20, glimpse) + .04 * oh)
     # the tug: the near paw comes up to the scarf at the neck and pulls its end down a little, twice
     tg = seg(d, glimpse + 36, glimpse + 46) * (1 - seg(d, glimpse + 76, glimpse + 90))
