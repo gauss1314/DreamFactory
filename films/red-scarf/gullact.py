@@ -154,6 +154,12 @@ def k_of(M, mul=1.0):
     return float(gs) * mul / G.STAND_U
 
 
+def juvenile_backlit(key, M):
+    """against a low sun (s16, s17) the half-tone goes a deep warm brown, so the young gull stays dark and mottled and
+    never reads as one of the white adults; the gold stays on its edges"""
+    return env_for(key, M, dark=.55, front=-.25, rim=1.6, amb='#5a4040')
+
+
 # ================================================================== s3: in the crevice
 HURT = dict(wL_droop=1.0, wL_spread=.14, wL_mess=1.0)
 
@@ -577,8 +583,7 @@ def act_s16(f, M):
     ground = M.get('ground', 1060)
     # against the low sun it must still read as *our* juvenile, not one of the white adults of s17: the half-tone is
     # pushed into a deep warm brown so the shape goes dark and mottled, the gold only on its edges
-    env = env_for('s16', M, dark=.55, front=-.25, rim=1.6, amb='#5a4040')
-    return Perf(V, P, gx=pos[0], gy=ground, air=ground - pos[1], env=env)
+    return Perf(V, P, gx=pos[0], gy=ground, air=ground - pos[1], env=juvenile_backlit('s16', M))
 
 
 # ================================================================== s17: round the tower and into the flock
@@ -602,7 +607,8 @@ def act_s17(f, M):
     w, lift = flap_at(f, 2.6, ph0=.3)
     P = with_wings(G.pose(tuck=1.0, pitch=.1), w)
     V = G.view_at(np.array(P['body']), pos[0], pos[1] - lift * k, k * depth, yaw=yaw, tilt=.3)
-    perf = Perf(V, P, gx=pos[0], gy=M.get('ground', 900), air=M.get('ground', 900) - pos[1])
+    perf = Perf(V, P, gx=pos[0], gy=M.get('ground', 900), air=M.get('ground', 900) - pos[1],
+                env=juvenile_backlit('s17', M) if M.get('backlit') else None)
     if behind and callable(M.get('tower_clip')):
         perf.clip = M['tower_clip']
     return perf
