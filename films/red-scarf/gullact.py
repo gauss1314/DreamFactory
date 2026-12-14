@@ -163,22 +163,25 @@ def act_s3(f, M):
     hiss = world.ev('s3', 'hiss')
     tx, ty = M.get('gull', (900, 860))
     k = k_of(M)
-    # cowering, fluffed up, eyes half shut; the lantern's light comes in from the right
-    cower = G.pose(**HURT, puff=.8, body=(0.0, 22.0, 0.0), head=(13.0, 46.0, 0.0), pitch=.10, hyaw=-.25, hpitch=-.12, squint=.55, snow=1.0,
-                   blink=.25, tail=-.1)
-    back = G.pose(cower, head=(8.0, 44.0, 0.0), pitch=.0, hyaw=.55, hpitch=-.05, squint=.15, blink=0.0, puff=.9)
-    threat = G.pose(cower, body=(0.0, 27.0, 0.0), head=(19.0, 60.0, 0.0), pitch=.32, hyaw=.75, hpitch=.28, gape=1.0, squint=0.0, blink=0.0, puff=1.0,
-                    wR_spread=.6, wR_roll=.4, wR_sweep=.3, wR_bend=.5, wR_twist=-.8, wL_spread=.3, wL_roll=.2, tail=.15, tailfan=.6)
-    settle = G.pose(cower, body=(0.0, 24.0, 0.0), head=(15.0, 51.0, 0.0), hyaw=.6, hpitch=.02, squint=0.0, blink=0.0, puff=.85,
-                    wR_spread=.12, wR_roll=.1, wL_spread=.2)
-    P = keys(t, [(0.0, cower), (1.3, cower), (1.75, back), (1.92, back), (2.0, threat), (3.3, threat), (3.9, settle), (6.0, settle)])
-    if 2.0 <= t < 3.3:
-        P = dict(P); P['gape'] = .85 + .15 * (1 if (d // 2) % 2 else 0)            # the hiss trembles
+    # cowering: sunk down on its legs into a fluffed ball, the head pulled into the shoulders, eyes half shut, the
+    # hurt left wing hanging loose.  The lantern's light comes in from the right
+    cower = G.pose(**HURT, puff=1.0, body=(0.0, 16.5, 0.0), head=(12.0, 37.5, 0.0), pitch=.06, hyaw=-.25, hpitch=-.14,
+                   squint=.55, snow=1.0, blink=.25, tail=-.12, tuck=1.0)   # legs folded under the belly
+    back = G.pose(cower, head=(9.0, 37.0, 0.0), pitch=.0, hyaw=.55, hpitch=-.05, squint=.15, blink=0.0, puff=1.1)
+    # the hiss: it does not stand up; it thrusts the head out low at the light with the beak wide, every feather on
+    # end, and half opens the good wing out to the side (low, not raised), the bad one sagging open
+    threat = G.pose(cower, body=(0.0, 18.0, 0.0), head=(25.0, 45.0, 0.0), pitch=.14, hyaw=.75, hpitch=.12, gape=1.0,
+                    squint=0.0, blink=0.0, puff=1.5, wR_spread=.38, wR_roll=.12, wR_sweep=.15, wR_bend=.3, wR_twist=-.6,
+                    wL_spread=.26, wL_roll=-.1, tail=.08, tailfan=.7)
+    wary = G.pose(cower, head=(13.0, 38.5, 0.0), hyaw=.45, hpitch=-.06, squint=.2, blink=0.0, puff=1.15)
+    P = keys(t, [(0.0, cower), (1.3, cower), (1.75, back), (1.92, back), (2.0, threat), (2.55, threat), (3.2, wary), (6.0, wary)])
+    if 2.0 <= t < 2.6:
+        P = dict(P); P['gape'] = P['gape'] * (.85 + .15 * (1 if (d // 2) % 2 else 0))   # the hiss trembles
     if t < 1.3:
         P = dict(P); P['blink'] = max(P['blink'], blink_at(t, [.6]))
-    elif t >= 4.2:
-        P = dict(P); P['blink'] = blink_at(t, [4.6, 5.5])
-    amp = 1.0 if t < 1.7 else (.0 if t < 3.9 else .55)
+    elif t >= 3.4:
+        P = dict(P); P['blink'] = blink_at(t, [4.1, 5.4])
+    amp = 1.0 if t < 1.7 else (.0 if t < 3.0 else .8)
     sv = shiver(d, amp)
     P = dict(P); P['roll'] = P['roll'] + .025 * sv
     yaw = math.pi / 2 + .45
