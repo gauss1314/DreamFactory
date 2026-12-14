@@ -613,16 +613,18 @@ def act_s19(f, M):
     else:
         pos = np.array([wx + 160 - 320 * u, wy - 20 + 10 * math.sin(u * 3)])
     k = M.get('glimpse_scale', 40) / G.STAND_U
-    # a glide seen from obliquely below: both wings out flat in a shallow bow (arm up, hand down), the head forward
-    # so it reads as a gull and not a crow; one soft beat as it enters the beam, then it just sails through
-    wg = dict(spread=1.0, roll=.32, bend=-.58, sweep=.2, twist=.12)
+    # a glide seen from a little below and ahead: the wings out in a gull's shallow M (arm raised, the wrist leading,
+    # the long narrow hand swept back and bowed down, the outer primaries parted into fingers), the body sleeked,
+    # the head turned so the beak shows against the beam.  One soft beat as it enters the beam, then it sails through
+    wg = dict(spread=1.0, roll=.5, bend=-1.5, sweep=.2, twist=0.0, fan=.45, chord=.8, crook=.5)
     ub = seg(t_, gl - .42, gl - .02, e=lambda x: x)
     b = math.sin(math.pi * ub)
     wf, lift = flap(.08 + .84 * ub, power=.45)
-    w = {k_: wg[k_] * (1 - b) + wf.get(k_, 0.0) * b for k_ in wg}
-    P = with_wings(G.pose(tuck=1.0, pitch=.1 - .05 * b, head=(33.0, 37.0, 0.0), hpitch=-.05, tail=.05, tailfan=.3), w)
-    bank = .35 - .12 * u                        # it levels out a little as it passes
-    V = G.view_at(np.array(P['body']), pos[0], pos[1] - lift * b * k, k, yaw=2.4, tilt=-.45, roll=bank)
+    w = {k_: wg[k_] * (1 - b) + wf.get(k_, wg[k_]) * b for k_ in wg}
+    P = with_wings(G.pose(tuck=1.0, slim=1.4, pitch=-.25 + .1 * b, head=(48.0, 27.0, 0.0), hyaw=-.9, hpitch=.1,
+                          tail=.05, tailfan=.8), w)
+    bank = .16 - .1 * u                         # left wing a touch high as it climbs leftward, levelling out
+    V = G.view_at(np.array(P['body']), pos[0], pos[1] - lift * b * k, k, yaw=2.3, tilt=-.15, roll=bank)
     pf = Perf(V, P, sil=M.get('glimpse_col', '#2d2b40'), gx=pos[0], gy=pos[1], air=1.0)
     pf.rim = ('#c4c8e4', max(2.0, .03 * M.get('glimpse_scale', 40)), .5)   # the beam's haze on the feather edges
     return pf

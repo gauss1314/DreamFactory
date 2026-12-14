@@ -83,13 +83,14 @@ class GEnv(O.Env):
 
 
 # ------------------------------------------------------------------ pose
-WING = dict(spread=0.0, roll=0.0, sweep=0.0, bend=0.0, twist=0.0, droop=0.0, fan=1.0, mess=0.0)
+WING = dict(spread=0.0, roll=0.0, sweep=0.0, bend=0.0, twist=0.0, droop=0.0, fan=1.0, mess=0.0,
+            chord=1.0, crook=0.0)    # chord < 1: a narrower wing (gliding); crook: wrist forward, hand swept back
 STAND = dict(
     body=(0.0, 25.5, 0.0), pitch=.22, roll=0.0, puff=0.0,          # body centre, front-up tilt, side roll, fluffed up
     head=(17.0, 60.0, 0.0), hyaw=0.0, hpitch=0.0, hroll=0.0,       # head centre (body space) and its turn
     gape=0.0, blink=0.0, squint=0.0, look=(0.0, 0.0), gulp=-1.0,   # gulp: lump on the throat, 0 top .. 1 down
     footL=(3.0, 0.0, -6.5), footR=(3.0, 0.0, 6.5), fyL=0.0, fyR=0.0, tuck=0.0,   # tuck 1: legs folded back in flight
-    tail=0.0, tailfan=0.0, snow=0.0, shiver=(0.0, 0.0))
+    tail=0.0, tailfan=0.0, snow=0.0, shiver=(0.0, 0.0), slim=0.0)    # slim 1: feathers sleeked down in flight
 for _s in 'LR':
     for _k, _v in WING.items(): STAND['w' + _s + '_' + _k] = _v
 
@@ -174,12 +175,13 @@ def wing_geo(P, side, Rb, bc):
     g = lambda k_: P['w' + side + '_' + k_]
     sp, roll, sweep, bend, twist, droop, fan, mess = (g('spread'), g('roll'), g('sweep'), g('bend'), g('twist'),
                                                       g('droop'), g('fan'), g('mess'))
+    chord, crook = P.get('w' + side + '_chord', 1.0), P.get('w' + side + '_crook', 0.0)
     sgn = 1.0 if side == 'R' else -1.0
     # staged unfolding: the arm opens first, the hand and primaries follow
     s1, s2, s3 = _smooth(sp * 1.6), _smooth(sp * 1.35 - .15), _smooth(sp * 1.25 - .25)
     a_h = 1.30 + (-.22 - 1.30) * s1            # humerus: back (folded) -> out, a touch forward
-    a_u = -1.62 + (.10 + 1.62) * s2            # ulna: forward (folded) -> out
-    a_m = 1.48 + (-.30 - 1.48) * s3            # hand: back -> out and forward (the carpal leads)
+    a_u = -1.62 + (.10 + 1.62) * s2 - .45 * crook * s2     # ulna: forward (folded) -> out
+    a_m = 1.48 + (-.30 - 1.48) * s3 + crook * s3            # hand: back -> out and forward (the carpal leads)
     d2 = lambda a: np.array([math.cos(a), math.sin(a)])
     S2 = np.zeros(2); E2 = S2 + d2(a_h) * L_HUM; W2 = E2 + d2(a_u) * L_ULN; H2 = W2 + d2(a_m) * L_HAND
     # the wing plane: x out, y back, z = the upper surface's normal.  Folded, the plane stands up on the flank
@@ -213,8 +215,8 @@ def wing_geo(P, side, Rb, bc):
         a_open = 1.25 - 1.42 * q                # P1 points back, P10 out
         a_fold = 1.50 - .07 * q
         a = a_fold + (a_open - a_fold) * s3
-        a += (q - .5) * .18 * (fan - 1) * s3 + mess * rr.uniform(-.12, .12)
-        L = PRI_LEN[i] * (1 + mess * rr.uniform(-.08, .05))
+        a += (q - .5) * .18 * (fan - 1) * s3 + mess * rr.uniform(-.12, .12) + .8 * crook * s3
+        L = PRI_LEN[i] * (1 + mess * rr.uniform(-.08, .05)) * (chord + (1 - chord) * q)
         feathers.append(dict(kind='pri', i=i, b=base, a=a, L=L, w=7.4 - 1.2 * q, q=q))
     # secondaries along the ulna, tertials along the humerus
     for i in range(NSEC):
@@ -222,12 +224,12 @@ def wing_geo(P, side, Rb, bc):
         rr = _rng_feather(side, 20 + i)
         base = W2 + (E2 - W2) * q
         a = (1.38 + .10 * q) * s2 + (1.52 + .03 * q) * (1 - s2) + mess * rr.uniform(-.1, .1)
-        feathers.append(dict(kind='sec', i=i, b=base, a=a, L=(30.0 - 2.0 * q) * (1 + mess * rr.uniform(-.1, .05)), w=8.6, q=q))
+        feathers.append(dict(kind='sec', i=i, b=base, a=a, L=(30.0 - 2.0 * q) * (1 + mess * rr.uniform(-.1, .05)) * chord, w=8.6, q=q))
     for i in range(NTER):
         q = i / max(1, NTER - 1)
         base = E2 + (S2 - E2) * (.15 + .55 * q)
         a = (1.62 + .12 * q) * s1 + 1.55 * (1 - s1)
-        feathers.append(dict(kind='ter', i=i, b=base, a=a, L=26.0 - 4.0 * q, w=9.0, q=q))
+        feathers.append(dict(kind='ter', i=i, b=base, a=a, L=(26.0 - 4.0 * q) * chord, w=9.0, q=q))
     polys = []
     for fd in feathers:
         b, a, L, w = fd['b'], fd['a'], fd['L'], fd['w']
@@ -383,15 +385,17 @@ def build(P, V, adult=False):
     puff = P['puff']
     pieces = []
     rs = 1 + .10 * puff
+    sl = P.get('slim', 0.0)
+    ry, rz = rs * (1 - .30 * sl), rs * (1 - .26 * sl)      # sleeked: the torso thins, its length stays
     # ---- torso: a full drop, breast forward and low, the rump narrowing into the tail
     hd = np.array(P['head'], float)
     neck_base = B([13.0, 9.0, 0])
     fr_l = (V.p(bc), V.M @ Rb)
-    tor = [Ell(B([0, 0, 0]), (25.0 * rs, 18.0 * rs, 17.0 * rs), Rb, mat_torso, fr_l),
-           Ell(B([11.0, -2.0, 0]), (14.0 * rs, 15.5 * rs, 15.0 * rs), Rb, mat_torso, fr_l),
-           Ell(B([-3.0, -6.5, 0]), (19.0 * rs, 12.0 * rs, 15.0 * rs), Rb, mat_torso, fr_l),
-           Cone(B([-14.0, 2.0, 0]), B([-27.0, 4.0, 0]), 11.5 * rs, 5.0, mat_torso, fr_l),
-           Cone(neck_base, hd + Rb @ [-3.0, -6.0, 0], 10.5 * rs, 9.0, mat_torso, fr_l)]
+    tor = [Ell(B([0, 0, 0]), (25.0 * rs, 18.0 * ry, 17.0 * rz), Rb, mat_torso, fr_l),
+           Ell(B([11.0, -2.0 + 2.0 * sl, 0]), (14.0 * rs, 15.5 * ry, 15.0 * rz), Rb, mat_torso, fr_l),
+           Ell(B([-3.0, -6.5 + 3.0 * sl, 0]), (19.0 * rs, 12.0 * ry, 15.0 * rz), Rb, mat_torso, fr_l),
+           Cone(B([-14.0, 2.0, 0]), B([-27.0, 4.0, 0]), 11.5 * ry, 5.0, mat_torso, fr_l),
+           Cone(neck_base, hd + Rb @ [-3.0, -6.0, 0], 10.5 * ry, 9.0 - 1.5 * sl, mat_torso, fr_l)]
     if P['gulp'] >= 0:
         # a lump on the throat that travels down the neck
         gq = P['gulp']
