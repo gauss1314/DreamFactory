@@ -196,6 +196,10 @@ def act_s4(f, M):
     tx, ty = M.get('nest', (760, 880))
     k = k_of(M)
     yaw = .85
+    # it starts as s3 left it, sunk into a ball on folded legs; as the otter crouches and reaches it gets up on
+    # its feet to face the paw
+    sit = G.pose(**HURT, puff=1.1, body=(0.0, 17.0, 0.0), head=(12.0, 38.5, 0.0), pitch=.06, hyaw=.1, hpitch=-.06,
+                 squint=.25, snow=1.0, tail=-.12, tuck=1.0)
     base = G.pose(**HURT, puff=.7, head=(13.0, 55.0, 0.0), pitch=.12, hyaw=.1, hpitch=-.05, squint=.3, snow=1.0, tail=-.1)
     wary = G.pose(base, head=(6.0, 53.0, 0.0), pitch=.02, hyaw=.0, hpitch=.10, squint=0.0, puff=.95, wR_spread=.2, wR_roll=.2)
     cock = G.pose(wary, head=(2.0, 54.0, 0.0), pitch=-.05, hpitch=.2, gape=.25)
@@ -204,7 +208,7 @@ def act_s4(f, M):
     calm = G.pose(base, wL_droop=1.0, wL_spread=.0, wR_spread=0.0, puff=.4, squint=0.0, head=(15.0, 60.0, 0.0), hyaw=.15,
                   hpitch=.12, snow=.6)
     curious = G.pose(calm, hroll=.32, hpitch=.22, head=(16.0, 63.0, 0.0))
-    P = keys(t, [(0.0, base), (1.2, base), (1.7, wary), (2.15, wary), (2.38, cock), (2.5, strike), (2.62, strike), (2.95, after),
+    P = keys(t, [(0.0, sit), (1.0, sit), (1.6, wary), (2.15, wary), (2.38, cock), (2.5, strike), (2.62, strike), (2.95, after),
                  (4.0, after), (5.0, wary), (5.5, wary), (6.2, calm), (6.9, calm), (7.3, curious), (8.0, curious)])
     P = dict(P)
     pts = {}

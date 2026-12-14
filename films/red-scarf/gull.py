@@ -561,9 +561,21 @@ def snow_layer(V, geo, P, env, k, lw, seed):
     spots = []
     for i in range(int(9 * amt) + 2):
         f_ = rr.uniform(-16, 12); r_ = rr.uniform(-7, 7)
-        spots.append((B([f_, 16.0 + 2.5 * math.cos(f_ / 14), r_]), rr.uniform(1.6, 3.4)))
+        spots.append((B([f_, (16.0 + 2.5 * math.cos(f_ / 14)) * (1 + .10 * P['puff']), r_]), rr.uniform(1.6, 3.4)))   # sits on the fluffed surface
     vd = V.M.T @ np.array([0, 0, 1.0])
     spots = [(c, r_) for c, r_ in spots if unit(c - geo['bc'] + [0, 6.0, 0]) @ vd > .05]
+    # flakes on the back that the head stands in front of are hidden by it
+    hp = V.p(geo['hd'])
+    spots = [(c, r_) for c, r_ in spots
+             if not (np.hypot(*(V.p(c)[:2] - hp[:2])) < 14.5 * k and V.p(c)[2] < hp[2])]
+    # a few flakes on the crown and the nape too, where a bird seen from the front still shows them
+    hd = np.asarray(geo['hd'], float)
+    for i in range(int(6 * amt)):
+        q = np.array([rr.uniform(-9, 3), 0.0, rr.uniform(-7, 7)])
+        q[1] = math.sqrt(max(0.0, 1 - (q[0] / 14.2) ** 2 - (q[2] / 13.0) ** 2)) * 13.2 + .6
+        c = H(q)
+        if unit(c - hd) @ vd > .1:
+            spots.append((c, rr.uniform(1.8, 3.0)))
     lit, shd, _ = env.colors('snow')
 
     def fn(cel):
