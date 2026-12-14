@@ -44,16 +44,20 @@ def drips():
     return list(world.EVENTS[KEY]['drip'])
 
 
+DIM_FLOOR = .4
+
+
 def daylight(f):
     """0..1: the light of the days going by.  Dim at the start, between drips and at the end; full at each drip
-    (the thaw comes at midday), and the last day stays.  Cosine-eased between those keys, so it never steps."""
+    (the thaw comes at midday), and the last day stays.  Cosine-eased between those keys, so it never steps.
+    The nights between are only dimmed to DIM_FLOOR: a full swing from dark to day in one second strobes."""
     t = f / FPS
     d = drips()
-    keys = [(0., 0.)]
+    keys = [(0., DIM_FLOOR)]
     for i, td in enumerate(d):
         keys.append((td, 1.))
         # the last day does not close: it holds into the morning of s9
-        keys.append(((td + d[i + 1]) / 2, 0.) if i + 1 < len(d) else (world.FRAMES[KEY] / FPS, 1.))
+        keys.append(((td + d[i + 1]) / 2, DIM_FLOOR) if i + 1 < len(d) else (world.FRAMES[KEY] / FPS, 1.))
     for (t0, a), (t1, b) in zip(keys[:-1], keys[1:]):
         if t0 <= t <= t1:
             u = (t - t0) / max(t1 - t0, 1e-6)
