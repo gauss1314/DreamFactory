@@ -523,8 +523,9 @@ def act_s5(f, M):
     extra.append((V.p(P['pawL'])[2] + 3.0 * k, fn))
     pts['lantern'] = lp['flame']
     extra.append(('front', snow_layer(V, P, k, env, seed=5)))
-    # facing only on the flat top, walking to the door: on the steps it climbs (no facing, not a walk)
-    flat = t_top <= d < door_f - 6
+    # facing only on the flat: walking the top to the door, and stepping in over the sill after the push;
+    # on the steps it climbs (no facing, not a walk), and the push itself is not a walk either
+    flat = t_top <= d < door_f - 6 or d >= door_f + 12
     return Perf(x, y, k, yaw, P, tilt=-.04, props=extra, points=pts, facing='left' if flat else None, env=env)
 
 
@@ -1098,44 +1099,63 @@ def act_s19(f, M):
     x = .5 * (float(M['x0']) + float(M['x1']))
     call, glimpse = ev_f('s19', 'call'), ev_f('s19', 'glimpse')
     env = env_for('s19', M)
-    yaw = .30
     lens = np.asarray(M.get('lens', (x + .35 * M['scale'], G - .80 * M['scale'])), float)
+    # the turn: the head goes first (to the cry, on the left), the body comes round after it, a little
+    # dip in the middle; at the end it stands three-quarter to us, facing the window on the left
+    yaw0, yaw1 = .30, PI - .55
+    tb_ = seg(d, call + 6, call + 26)
+    yaw = yaw0 + (yaw1 - yaw0) * tb_
+    head_abs = yaw0 + (yaw1 - .10 - yaw0) * seg(d, call + 2, call + 16)
+    # 7.5 s: the head follows the shape through the beam, right to left, a little further round and up
+    trk = seg(d, glimpse, glimpse + 22, e=lambda t: t)
+    head_abs += .22 * trk
     P = O.pose()
-    wipe = 1.0 - seg(d, call, call + 8)
-    ang = d / 7.0 * 2 * PI
-    V0 = O.View(x, G, k, yaw=yaw, tilt=.08)
-    tgt_s = lens + np.array([10.0 * math.cos(ang), 8.0 * math.sin(ang)]) * wipe
-    P = stretch(P, 3.0 * wipe)
-    P['shrugR'] = 3.0 * wipe
-    tb = near(V0, tgt_s, LK._shoulder(P, 1) + [14, 10, 4])
-    P['pawR'] = tuple(np.asarray(reach(P, 'R', tb)) * wipe + np.array([12.0, 42.0, 8.0]) * (1 - wipe))
-    P['elbR'] = (-.2, -1, 1); P['gripR'] = 1.0
+    P = shift(P, du=-1.6 * math.sin(PI * tb_))
+    # wiping: small slow circles on the glass with the scarf's corner, the head down over the paw
+    wipe = 1.0 - seg(d, call + 2, call + 10)
+    hold = 1.0 - seg(d, call, call + 2)                   # the cry: the paw stops dead on the glass
+    ph = (min(d, call) / 9.0) * 2 * PI
+    V0 = O.View(x, G, k, yaw=yaw0, tilt=.08)
+    tgt_s = lens + np.array([16.0 * math.cos(ph) - 4.0, 11.0 * math.sin(ph)])
+    P = stretch(P, 2.0 * wipe)
+    P['shrugR'] = 2.5 * wipe
+    if wipe > 0:
+        tb = near(V0, tgt_s, LK._shoulder(P, 1) + [14, 10, 4])
+        P['pawR'] = tuple(np.asarray(reach(P, 'R', tb)) * wipe + np.array([12.0, 42.0, 8.0]) * (1 - wipe))
+    else:
+        P['pawR'] = (12.0, 42.0, 8.0)
+    P['elbR'] = (-.2, -1, 1); P['gripR'] = 1.0 * wipe + .3 * (1 - wipe)
     P['scarf_to'] = P['pawR'] if wipe > .2 else None
     P['zo'] = {'scarf': 12.0} if wipe > .2 else {}
-    P['pawL'] = (11.0, 42.0, -8.0)
-    P['hpitch'] = .35 * wipe; P['look'] = (.3, .5 * wipe)
-    # the cry: the head comes round to the window on the left
+    P['pawL'] = (11.0, 42.0, -8.0); P['elbL'] = (0, -.5, -1)
+    # the look: down at the paw while it wipes (eyes following the circles), then out of the window
     lw_ = seg(d, call + 2, call + 14)
-    P['hyaw'] = -1.25 * lw_
-    P['hpitch'] = P['hpitch'] + .12 * lw_
-    P['look'] = (P['look'][0] * (1 - lw_) - .6 * lw_, P['look'][1] * (1 - lw_) + .3 * lw_)
-    P['ears'] = keys(d, [(call, 0.0), (call + 2, -.3), (glimpse + 30, -.2), (glimpse + 50, .1)])
-    sm = seg(d, glimpse + 6, glimpse + 24)
-    P['smile'] = sm; P['squint'] = .55 * sm
-    # the tug: the left paw pulls the scarf's end down a little, twice
-    tg = seg(d, glimpse + 40, glimpse + 50) * (1 - seg(d, glimpse + 66, glimpse + 80))
+    P['hpitch'] = -.12 * (1 - lw_) + .06 * lw_ + .07 * trk
+    P['look'] = ((.5 + .1 * math.cos(ph) * hold) * (1 - lw_) + .75 * lw_, -.45 * (1 - lw_) + (.05 + .12 * trk) * lw_)
+    P['hyaw'] = float(np.clip(yaw - head_abs, -1.3, 1.3))
+    P['hroll'] = .05 * (1 - lw_)
+    P['ears'] = keys(d, [(0, 0.0), (call, 0.0), (call + 2, -.35), (call + 30, -.15), (glimpse, -.15), (glimpse + 2, -.4), (glimpse + 40, -.1), (glimpse + 60, .05)])
+    # the shape in the light: the eyes open, the mouth a little; then the smile spreads
+    oh = seg(d, glimpse, glimpse + 4) * (1 - seg(d, glimpse + 14, glimpse + 22))
+    P['mouth'] = .22 * oh
+    sm = seg(d, glimpse + 12, glimpse + 30)
+    P['smile'] = sm; P['squint'] = .5 * sm
+    P = lean(P, .04 * seg(d, call + 20, glimpse) + .04 * oh)
+    # the tug: the near paw comes up to the scarf at the neck and pulls its end down a little, twice
+    tg = seg(d, glimpse + 36, glimpse + 46) * (1 - seg(d, glimpse + 76, glimpse + 90))
     if tg > 0:
         nk = np.asarray(P['neck'], float)
-        P['pawL'] = tuple(np.array([11.0, 42.0, -8.0]) * (1 - tg) + (nk + [9.0, -9.0 - 3.0 * math.sin((d - glimpse - 40) / 6.0), 4.0]) * tg)
+        P['pawL'] = tuple(np.array([11.0, 42.0, -8.0]) * (1 - tg) + (nk + [9.0, -5.0 - 3.0 * max(0.0, math.sin((d - glimpse - 40) / 5.0)), -4.0]) * tg)
         P['gripL'] = tg
+        P['elbL'] = (.2, -.8, -1)
         P['scarf'] = (.2, -1.0 * tg)
-    P['blink'] = blink_at(d, [50, 150, 250, 320], 2, 3, 4)
+    P['blink'] = blink_at(d, [50, call + 26, glimpse - 30, glimpse + 64, 320], 2, 3, 4)
     P['whisk'] = 1.0; P['wph'] = .3 * (d // 6)
-    P['tail'] = tail_curve(ang=-.3, curl=.25, ln=40)
+    P['tail'] = tail_curve(ang=-.3, curl=.25, ln=40, side=.15 * tb_)
     P = finish(P, 's19', f)
     V = O.View(x, G, k, yaw=yaw, tilt=.08)
     cl = V.p(np.asarray(P['pawR'], float) + [1.8, 2.4, 0])[:2] if wipe > .2 else None
-    pts = dict(paw=paw_tip(V, P, 'R'))
+    pts = dict(paw=paw_tip(V, P, 'R') if wipe > 0 or tg <= 0 else paw_tip(V, P, 'L'))
     if cl is not None: pts['cloth'] = cl
     return Perf(x, G, k, yaw, P, tilt=.08, points=pts, env=env)
 
