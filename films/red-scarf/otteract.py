@@ -267,6 +267,11 @@ def act_s4(f, M):
     nest = np.asarray(M.get('nest', (760, 880)), float); gs = float(M.get('gull_scale', 210))
     spot = np.asarray(M.get('lantern_spot', (1460, 940)), float)
     setdown, peck, wrap = ev_f('s4', 'setdown'), ev_f('s4', 'peck'), ev_f('s4', 'wrap')
+    # the peck lands on the paw where the reach ended (the gull reads frame peck-1): the paw stays put
+    # under the beak for three frames, then snaps back on ones
+    held = peck <= f < peck + 3
+    if held:
+        d = peck - 2
     env = env_for('s4', M)
     x_set = spot[0] - .30 * Hs                         # standing left of the spot, bent over it
     x_c = nest[0] + .74 * Hs                           # crouched within reach of the crevice
@@ -341,7 +346,7 @@ def act_s4(f, M):
             P['hpitch'] = -.2; P['look'] = (.6, -.4); P['ears'] = .1
         if peck <= d < T['untie']:
             # ouch: snaps back (on ones), squeezes its eyes, then shakes the paw
-            sn = seg(f, peck, peck + 3)
+            sn = seg(f, peck + 2, peck + 4)
             P = lean(P, -.12 * sn * (1 - seg(d, peck + 8, peck + 16)))
             x = x + .10 * Hs * sn * (1 - .6 * seg(d, peck + 10, peck + 30))
             P['pawR'] = (12.0 - 2 * sn, 46.0, 7.0); P['elbR'] = (-.2, -1, 1); P['gripR'] = .8
@@ -424,6 +429,10 @@ def act_s4(f, M):
                                points={'a': [float(m_[0]) - 4.0, float(m_[1])], 'b': [float(m_[0]) + 4.0, float(m_[1])]}))
     P['whisk'] = 1.0; P['wph'] = .3 * (d // 8)
     P['blink'] = max(P.get('blink', 0.0), blink_at(d, [12, 84, 150]))
+    if held:
+        # the beak is on the paw: the face goes first (eyes squeeze, ears jump), the paw has not moved yet
+        h_ = seg(f, peck, peck + 2)
+        P['squint'] = .7 * h_; P['mouth'] = .3 * h_; P['ears'] = .1 + .6 * h_
     P = finish(P, 's4', f)
     V = O.View(x, G, k, yaw=yaw, tilt=.10)
     extra.append(('front', snow_layer(V, P, k, env, seed=4)))
@@ -475,15 +484,27 @@ def act_s5(f, M):
         y = top[1]
         P = LK._walk(.5 * a_ + (n - 1) * .5, step=10.0, lift=4.0) if d < door_f else O.pose()
         if d >= door_f - 4:
-            push = seg(d, door_f - 4, door_f + 2) - .3 * seg(d, door_f + 2, door_f + 12)
-            P = lean(P, .22 * push)
-            P['shrugL'] = 3.0 * push
+            # the door opens inward: it gives under the shoulder, the body goes in after it (turned a little
+            # away from us, into the doorway), and stays leaning in while it steps over the sill
+            push = seg(d, door_f - 6, door_f + 2) - .25 * seg(d, door_f + 4, door_f + 16)
+            P = lean(P, .36 * push)
+            P = shift(P, du=-3.0 * push)
+            P['shrugL'] = 4.0 * push
+            # the head stays up and back, turned a little to us, over the gull's head (the shoulder does the work)
+            P['head'] = (P['head'][0] - 4.0 * push, P['head'][1] + 3.0 * push, P['head'][2])
+            P['_door_push'] = push
             P['squint'] = .4 * seg(d, door_f - 2, door_f + 2) * (1 - seg(d, door_f + 10, door_f + 20))
             x = x - 26.0 * seg(d, door_f, door_f + 12) - 50.0 * seg(d, door_f + 12, 143)
-    # the hug: the bundle against the chest, the far paw under it, the near paw round it
-    P['pawL'] = (P['chest'][0] + 11.0, P['chest'][1] - 3.0, -7.0); P['elbL'] = (.3, -.8, -1); P['gripL'] = .6
-    P['pawR'] = (P['chest'][0] + 12.0, P['chest'][1] - 8.0, 6.0); P['elbR'] = (.3, -1, 1); P['gripR'] = .6
-    P['hpitch'] = -.18; P['look'] = (.2, -.5)
+    yaw_in = .30 * seg(d, door_f - 6, door_f + 10)
+    yaw = yaw + yaw_in
+    # the hug: the bundle low against the chest and belly (the otter's chin over the gull's head, so both
+    # faces read), the near paw under it, the far paw round it
+    P['pawL'] = (P['chest'][0] + 12.0, P['chest'][1] - 19.0, -7.0); P['elbL'] = (.3, -.6, -1); P['gripL'] = .6
+    P['pawR'] = (P['chest'][0] + 13.0, P['chest'][1] - 9.0, 6.0); P['elbR'] = (.3, -1, 1); P['gripR'] = .6
+    P['hpitch'] = -.26; P['look'] = (.3, -.75)
+    if P.pop('_door_push', 0.0) > 0:
+        pu = seg(d, door_f - 6, door_f + 2)
+        P['hpitch'] = -.26 + .30 * pu; P['look'] = (.6, -.1 * pu - .75 * (1 - pu)); P['hyaw'] = -.25 * pu
     P['ears'] = .35                                       # into the snow, ears back
     P['squint'] = max(P.get('squint', 0.0), .3)
     P['tail'] = tail_curve(ang=-.2, curl=.15, ln=40)
@@ -492,7 +513,7 @@ def act_s5(f, M):
     P = finish(P, 's5', f)
     V = O.View(x, y, k, yaw=yaw, tilt=-.04)
     pts, extra = {}, []
-    hug = V.p(np.asarray(P['chest'], float) + [13.0, -5.0, 0.0])[:2]
+    hug = V.p(np.asarray(P['chest'], float) + [14.0, -17.0, 0.0])[:2]
     pts['arms'] = hug
     pts['shoulder'] = V.p(LK._shoulder(P, -1) + [3.5, 1.0, -2.0])[:2]
     # the lantern hangs from the left wrist
@@ -502,7 +523,9 @@ def act_s5(f, M):
     extra.append((V.p(P['pawL'])[2] + 3.0 * k, fn))
     pts['lantern'] = lp['flame']
     extra.append(('front', snow_layer(V, P, k, env, seed=5)))
-    return Perf(x, y, k, yaw, P, tilt=-.04, props=extra, points=pts, facing='left' if walking else None, env=env)
+    # facing only on the flat top, walking to the door: on the steps it climbs (no facing, not a walk)
+    flat = t_top <= d < door_f - 6
+    return Perf(x, y, k, yaw, P, tilt=-.04, props=extra, points=pts, facing='left' if flat else None, env=env)
 
 
 # ================================================================== s6: by the stove

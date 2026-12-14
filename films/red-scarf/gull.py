@@ -791,8 +791,10 @@ def _points(out, V, P, geo, wings):
     return out
 
 
-def silhouette(img, view, P, col, alpha=1.0, adult=True, seed=0):
-    """the whole bird as one flat shape (s19's glimpse in the beam): drawn as a cel, filled in one colour"""
+def silhouette(img, view, P, col, alpha=1.0, adult=True, seed=0, rim=None):
+    """the whole bird as one flat shape (s19's glimpse in the beam): drawn as a cel, filled in one colour.
+    rim=(colour, px, strength): a thin glow round the edge (the beam's haze catching the feathers), so the shape
+    still reads where it crosses dark sky"""
     env = GEnv(dict(dir=(0, -1), color='#ffffff', amt=0.0), adult=adult, rim=0.0, rim2=0.0, line=col)
     for nm in list(env.pal):
         env.pal[nm] = col if isinstance(col, str) else '#%02x%02x%02x' % tuple(int(255 * c) for c in col)
@@ -803,6 +805,13 @@ def silhouette(img, view, P, col, alpha=1.0, adult=True, seed=0):
     if x1 > x0 and y1 > y0:
         a = buf[y0 - Y0:y1 - Y0, x0 - X0:x1 - X0, 3:4] * alpha
         c = rgb(col) if isinstance(col, str) else np.asarray(col, f32)
+        if rim is not None:
+            rc, rp, rs = rim
+            r = max(1, int(round(rp)))
+            ker = cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (2 * r + 1, 2 * r + 1))
+            a0 = np.ascontiguousarray(buf[y0 - Y0:y1 - Y0, x0 - X0:x1 - X0, 3], dtype=np.float32)
+            ring = np.clip(cv2.GaussianBlur(cv2.dilate(a0, ker), (0, 0), r * .6) - a0, 0, 1)[..., None] * rs * alpha
+            img[y0:y1, x0:x1] = img[y0:y1, x0:x1] * (1 - ring) + rgb(rc)[None, None] * ring
         img[y0:y1, x0:x1] = img[y0:y1, x0:x1] * (1 - a) + c[None, None] * a
     return pts
 

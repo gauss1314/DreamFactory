@@ -613,10 +613,19 @@ def act_s19(f, M):
     else:
         pos = np.array([wx + 160 - 320 * u, wy - 20 + 10 * math.sin(u * 3)])
     k = M.get('glimpse_scale', 40) / G.STAND_U
-    w = dict(spread=1.0, roll=.15, bend=.15, sweep=.05)
-    P = with_wings(G.pose(tuck=1.0, pitch=.05), w)
-    V = G.view_at(np.array(P['body']), pos[0], pos[1], k, yaw=math.pi - .1, tilt=.25)
-    return Perf(V, P, sil=M.get('glimpse_col', '#2d2b40'), gx=pos[0], gy=pos[1], air=1.0)
+    # a glide seen from obliquely below: both wings out flat in a shallow bow (arm up, hand down), the head forward
+    # so it reads as a gull and not a crow; one soft beat as it enters the beam, then it just sails through
+    wg = dict(spread=1.0, roll=.32, bend=-.58, sweep=.2, twist=.12)
+    ub = seg(t_, gl - .42, gl - .02, e=lambda x: x)
+    b = math.sin(math.pi * ub)
+    wf, lift = flap(.08 + .84 * ub, power=.45)
+    w = {k_: wg[k_] * (1 - b) + wf.get(k_, 0.0) * b for k_ in wg}
+    P = with_wings(G.pose(tuck=1.0, pitch=.1 - .05 * b, head=(33.0, 37.0, 0.0), hpitch=-.05, tail=.05, tailfan=.3), w)
+    bank = .35 - .12 * u                        # it levels out a little as it passes
+    V = G.view_at(np.array(P['body']), pos[0], pos[1] - lift * b * k, k, yaw=2.4, tilt=-.45, roll=bank)
+    pf = Perf(V, P, sil=M.get('glimpse_col', '#2d2b40'), gx=pos[0], gy=pos[1], air=1.0)
+    pf.rim = ('#c4c8e4', max(2.0, .03 * M.get('glimpse_scale', 40)), .5)   # the beam's haze on the feather edges
+    return pf
 
 
 # ================================================================== dispatch
@@ -634,7 +643,7 @@ def draw(img, key, f, M):
     if p is None or not p.visible: return img
     sd = (tw(f) // 2 if p.seed is None else p.seed) + 23 * (sum(map(ord, key)) % 97)
     if p.sil is not None:
-        G.silhouette(img, p.V, p.P, p.sil, adult=False, seed=sd)
+        G.silhouette(img, p.V, p.P, p.sil, adult=False, seed=sd, rim=getattr(p, 'rim', None))
         return img
     env = p.env or env_for(key, M)
     G.draw(img, p.V, p.P, env, seed=sd, scarf=p.scarf, extra=p.extra, clip=p.clip, lw=p.lw)
