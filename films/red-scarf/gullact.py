@@ -552,7 +552,7 @@ def act_s14(f, M):
 def act_s16(f, M):
     t_ = f / FPS
     rise, cry = world.ev('s16', 'rise'), world.ev('s16', 'cry')
-    k0 = k_of(M, 1.0)
+    k0 = k_of(M, 1.06)                          # a little bigger than in the crevice: it has grown
     ry = rail_y(M, 1000.0) if 'rail_top' in M else 780.0
     # below the rail -> over it at `rise` -> up into the gold sky; the long call while gliding; then up and away
     ks = [(0.0, (1000.0, 1360.0)), (rise - .5, (1000.0, 1300.0)), (rise, (1010.0, ry - 40)), (2.6, (940.0, ry - 95)), (cry - .3, (860.0, 300.0)),
@@ -567,11 +567,14 @@ def act_s16(f, M):
     P = G.pose(body=(0.0, 30.0, 0.0), pitch=.35 - .15 * glide, tuck=1.0, head=(18.0, 62.0, 0.0), hpitch=.15, tailfan=.5)
     P = with_wings(P, ww)
     if cry <= t_ < cry + 1.2:
-        P['gape'] = 1.0; P['hpitch'] = .55; P['head'] = (20.0, 66.0, 0.0)
+        P['gape'] = 1.0; P['hpitch'] = .38; P['head'] = (23.0, 62.0, 0.0)
     lift = lift * (1 - glide)
     V = G.view_at(np.array(P['body']), pos[0], pos[1] - lift * k, k, yaw=math.pi - .55, tilt=-.35)
     ground = M.get('ground', 1060)
-    return Perf(V, P, gx=pos[0], gy=ground, air=ground - pos[1])
+    # against the low sun it must still read as *our* juvenile, not one of the white adults of s17: the half-tone is
+    # pushed into a deep warm brown so the shape goes dark and mottled, the gold only on its edges
+    env = env_for('s16', M, dark=.55, front=-.25, rim=1.6, amb='#5a4040')
+    return Perf(V, P, gx=pos[0], gy=ground, air=ground - pos[1], env=env)
 
 
 # ================================================================== s17: round the tower and into the flock
