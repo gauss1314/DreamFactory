@@ -212,8 +212,8 @@ def act_s4(f, M):
     op, _ = otter_points('s4', f, M)
     if 2.38 <= t < 2.95:
         V0 = G.view_at(G.feet_body(P), tx, ty, k, yaw=yaw, tilt=.1)
-        # where the otter's paw got to at the end of its reach (it snaps back at the peck): the beak lands there
-        op2, _ = otter_points('s4', min(f, int(round(peck * FPS)) - 1), M)
+        # the beak follows the otter's paw this frame through the strike (the otter holds it there, pecked, to 2.62 s)
+        op2, _ = otter_points('s4', min(f, int((peck + .12) * FPS)), M)
         paw = op2.get('paw', np.array([tx + 2.1 * k * G.STAND_U * .55, ty - k * G.STAND_U * .55]))
         w_ = seg(t, 2.38, 2.5) * (1 - seg(t, 2.62, 2.95))
         P2 = G.reach_head(P, V0, G.beak_body, paw, maxd=22.0)
