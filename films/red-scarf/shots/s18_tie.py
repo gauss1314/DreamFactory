@@ -85,7 +85,7 @@ class Shot(G.GalleryShot):
         fl = self._deblotch(fl)
         if not getattr(self.S, 'washed', False):
             self.S.floor, self.S.washed = fl, True
-            self.S.rail = self._glare_rail(self.S.rail)
+            self.S.rail = G.glare_rail(self.S.rail, self.S.sun, '#d88a86', air=('#8a6a98', .10))     # the iron near the sun
 
     @staticmethod
     def _deblotch(fl):
@@ -104,17 +104,6 @@ class Shot(G.GalleryShot):
         col = col * (1 - k) + mblur(col, 6) * k * .6 + wide * k * .4
         return np.dstack([col * a[..., None], a])
 
-    def _glare_rail(self, rail):
-        """the low sun eats into the iron: near it the bars go pale and thin in the glare, the far ones stay dark"""
-        sx, sy = self.S.sun
-        yy, xx = np.mgrid[0:H, 0:W].astype(np.float32)
-        g = np.exp(-(np.sqrt((xx - sx) ** 2 + ((yy - sy) * 1.25) ** 2) / 620.) ** 1.3)
-        a = rail[..., 3]
-        col = rail[..., :3] / np.maximum(a[..., None], 1e-4)
-        col = col + (g * .50)[..., None] * (rgb('#d88a86') - col)
-        col = col + .10 * (rgb('#8a6a98') - col)                      # a breath of the evening air over all the iron
-        a2 = a * (1 - .28 * g)
-        return np.dstack([col * a2[..., None], a2])
 
     def extra_far(self, img, f):
         img = self.road._glitter(img, f, amt=1.3, mask=self.S.seamask)

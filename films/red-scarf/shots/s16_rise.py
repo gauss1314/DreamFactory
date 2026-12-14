@@ -54,6 +54,13 @@ class Shot(G.GalleryShot):
         M['pan'] = pan(f)
         return M
 
+    def setup(self):
+        super().setup()
+        if not getattr(self.S, 'glared', False):
+            # the sun low on the left eats into the iron near it (the near plate is frame-sized and moves with the
+            # tilt, so the set's sun position is the one to use)
+            self.S.rail, self.S.glared = G.glare_rail(self.S.rail, self.S.sun, '#f0b884', r=560., amt=.45, thin=.25), True
+
     def before_gull(self, img, f, M):
         self._pre = img.copy()          # this frame only: the sky behind the gull, to find the gull's pixels after
         return img

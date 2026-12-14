@@ -410,6 +410,20 @@ class GalleryShot:
         return out
 
 
+def glare_rail(rail, sun, col, r=620., amt=.50, thin=.28, air=None):
+    """a low sun eats into the iron near it: the bars go pale (toward col) and thin in the glare; air=(colour, amount)
+    lays a breath of the evening air over all of it.  rail: premultiplied rgba -> the same"""
+    sx, sy = sun
+    yy, xx = np.mgrid[0:rail.shape[0], 0:rail.shape[1]].astype(f32)
+    g = np.exp(-(np.sqrt((xx - sx) ** 2 + ((yy - sy) * 1.25) ** 2) / r) ** 1.3)
+    a = rail[..., 3]
+    c = rail[..., :3] / np.maximum(a[..., None], 1e-4)
+    c = c + (g * amt)[..., None] * (rgb(col) - c)
+    if air: c = c + air[1] * (rgb(air[0]) - c)
+    a2 = a * (1 - thin * g)
+    return np.dstack([c * a2[..., None], a2]).astype(f32)
+
+
 def _shadow(img, x, y, rx, ry, amt, col):
     x0, x1, y0, y1 = int(max(0, x - rx * 2)), int(min(W, x + rx * 2)), int(max(0, y - ry * 3)), int(min(H, y + ry * 3))
     if x1 <= x0 or y1 <= y0: return img
