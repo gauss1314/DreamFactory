@@ -635,7 +635,7 @@ def act_s19(f, M):
     wg = dict(spread=1.0, roll=.5, bend=-1.5, sweep=.2, twist=0.0, fan=.45, chord=.8, crook=.5)
     ub = seg(t_, gl - .42, gl - .02, e=lambda x: x)
     b = math.sin(math.pi * ub)
-    wf, lift = flap(.08 + .84 * ub, power=.45)
+    wf, lift = flap(.08 + .84 * ub, power=.3)
     w = {k_: wg[k_] * (1 - b) + wf.get(k_, wg[k_]) * b for k_ in wg}
     P = with_wings(G.pose(tuck=1.0, slim=1.4, pitch=-.25 + .1 * b, head=(48.0, 27.0, 0.0), hyaw=-.9, hpitch=.1,
                           tail=.05, tailfan=.8), w)
