@@ -25,7 +25,7 @@ AT = np.array(GL.AT_LK, float)
 AZ = -102.0                           # which side of the gallery we lean over (the island's south shoulders below)
 FOCAL = 640.
 D_OUT, D_TAN, ROLL = .32, .12, -.76
-VER = 'v14'
+VER = 'v16'
 _a = math.radians(AZ)
 OUT = np.array([math.cos(_a), math.sin(_a), 0.]); TAN = np.array([-math.sin(_a), math.cos(_a), 0.])
 
@@ -200,6 +200,16 @@ def _soften_rocks(Li):
         num = cv2.blur(col * mk[..., None], (61, 61)); den = cv2.blur(mk, (61, 61))[..., None]
         flat = np.where((lev == k)[..., None], num / np.maximum(den, 1e-4), flat)
     col = np.where(m[..., None], .75 * flat + .25 * col, col).astype(f32)
+    # the masses still meet along the prisms' straight facet edges: push the paint about with a slow noise field so
+    # every edge between two values wanders like weathered rock (the coastline, the alpha, stays where it is)
+    mf = m.astype(f32)
+    fill = cv2.GaussianBlur(col * mf[..., None], (0, 0), 12) / np.maximum(cv2.GaussianBlur(mf, (0, 0), 12)[..., None], 1e-4)
+    colf = np.where(m[..., None], col, fill).astype(f32)
+    yy, xx = np.mgrid[0:H, 0:W].astype(f32)
+    dx = fbm(H, W, (140, 55), (1, .4), 161) * 20.
+    dy = fbm(H, W, (140, 55), (1, .4), 162) * 20.
+    col = np.where(m[..., None], cv2.remap(colf, xx + dx, yy + dy, cv2.INTER_LINEAR, borderMode=cv2.BORDER_REFLECT), col).astype(f32)
+    lev = np.where(m, cv2.remap(lev.astype(f32), xx + dx, yy + dy, cv2.INTER_NEAREST, borderMode=cv2.BORDER_REFLECT).astype(np.int32), lev)
     ang = fbm(H, W, (300, 120), (1, .5), 149) * .8
     g = repaint(col, (12, 6, 3), seed=151, angle=ang, lab=lev * m, mask=m.astype(f32), thr=(0, .008, .012), density=1.0, aspect=2.4,
                 jit=(.006, .016, .02), op=.7, dry=.3, curve=.3, bristle=.05)
@@ -424,6 +434,7 @@ def _roof(cam):
         Q = np.array([[-Lx / 2 - ov, 0, Hr], [Lx / 2 + ov, 0, Hr], [Lx / 2 + ov, sg * (Dy / 2 + ov), Hw - .15], [-Lx / 2 - ov, sg * (Dy / 2 + ov), Hw - .15]])
         n = np.array([0, sg * (Hr - Hw + .15), Dy / 2 + ov]); n /= np.linalg.norm(n)
         v = np.clip(.22 + .55 * max(0., n @ Ls) * 1.6, 0, .78)
+        v = float(np.clip(v + (.14 if n @ Ls > .5 else -.10), .12, .84))       # the sunny slope and the other, apart
         c = ramp(np.array([v * .999]), [(i / (len(rp) - 1), cc) for i, cc in enumerate(rp)])[0]
         xy, _ = cam.project(A + Q)
         q = np.round(xy * 8).astype(np.int32)
@@ -445,11 +456,47 @@ def _roof(cam):
                 thr=(0, .02), density=1.0, aspect=2.0, jit=(.006, .02, .02), op=.7, dry=.3, curve=.1, bristle=.05)
     g = mottle(g, .02, 177, .004, scales=(40, 14, 5))
     col = np.where((ga > .02)[..., None], g, gcol)
+    # weather: the slate darker and greener toward the eaves where the rain runs off, rows of slate as broken lines
+    # along the ridge, and coins of orange lichen (it loves sea-air slate)
+    rr = np.random.default_rng(179)
+    lines = Canvas(H, W, layer=True, color=TP['roof'][0])
+    for sg in (-1, 1):
+        for t in np.arange(.12, 1.0, .11):
+            yv = sg * (Dy / 2 + ov) * t; zv = Hr + (Hw - .15 - Hr) * t
+            u = np.linspace(-Lx / 2 - ov, Lx / 2 + ov, 24)
+            P3 = np.c_[u, np.full_like(u, yv), np.full_like(u, zv)] + A
+            xy, _ = cam.project(P3)
+            keep = rr.random(len(xy) - 1) > .22
+            segs = [xy[i:i + 2] for i in range(len(xy) - 1) if keep[i]]
+            if segs:
+                Pp = np.array([np.linspace(a_, b_, 3) for a_, b_ in segs])
+                lines.strokes(Pp, np.full(len(segs), 1.1), np.repeat(rgb(TP['roof'][0])[None], len(segs), 0), op=rr.uniform(.25, .5, len(segs)), dry=.4, seed=int(180 + 10 * t + sg))
+    LL = lines.layer()
+    col = col * (1 - LL[..., 3:4] * ga[..., None]) + LL[..., :3] * ga[..., None]
+    eave = np.zeros((H, W), f32)
+    for sg in (-1, 1):
+        Q = np.array([[-Lx / 2 - ov, sg * (Dy / 2 + ov) * .55, Hr + (Hw - .15 - Hr) * .55], [Lx / 2 + ov, sg * (Dy / 2 + ov) * .55, Hr + (Hw - .15 - Hr) * .55],
+                      [Lx / 2 + ov, sg * (Dy / 2 + ov), Hw - .15], [-Lx / 2 - ov, sg * (Dy / 2 + ov), Hw - .15]])
+        xy, _ = cam.project(A + Q)
+        mm = np.zeros((H, W), np.uint8); cv2.fillPoly(mm, [np.round(xy * 8).astype(np.int32)], 255, cv2.LINE_AA, 3)
+        eave = np.maximum(eave, mm.astype(f32) / 255.)
+    eave = cv2.GaussianBlur(eave, (0, 0), 9) * (.6 + .4 * np.clip(fbm(H, W, (40, 14), (1, .5), 181) + .5, 0, 1))
+    col = col + (eave * ga * .30)[..., None] * (rgb('#4e5a58') - col)
+    ys, xs = np.nonzero(ga > .9)
+    if len(ys):
+        idx = rr.choice(len(ys), 6)
+        idx = np.concatenate([np.argsort((ys - ys[i]) ** 2 + (xs - xs[i]) ** 2)[rr.integers(0, 400, 4)] for i in idx])     # in little colonies
+        lc = Canvas(H, W, layer=True, color='#c8904a')
+        n_ = len(idx)
+        lc.strokes(arcs(xs[idx].astype(f32), ys[idx].astype(f32), rr.uniform(0, 6, n_), rr.uniform(2, 6, n_), rr.normal(0, .6, n_)),
+                   rr.uniform(1.5, 3.0, n_), jit_color(np.repeat(rgb('#b48c5e')[None], n_, 0), rr, .02, .05, .05), op=rr.uniform(.25, .5, n_), dry=.5, seed=183, shape='round')
+        LC = lc.layer()
+        col = col * (1 - LC[..., 3:4] * ga[..., None]) + LC[..., :3] * ga[..., None]
     # eaves and verges: a warm-dark painted edge, so the roof reads as a thing and not a tint
     for sg in (-1, 1):
         Q = np.array([[-Lx / 2 - ov, 0, Hr], [-Lx / 2 - ov, sg * (Dy / 2 + ov), Hw - .15], [Lx / 2 + ov, sg * (Dy / 2 + ov), Hw - .15], [Lx / 2 + ov, 0, Hr]])
         xy, _ = cam.project(A + Q)
-        cv2.polylines(col, [np.round(xy * 8).astype(np.int32)], False, tuple(float(x) for x in rgb('#34304a')), 3, cv2.LINE_AA, 3)
+        cv2.polylines(col, [np.round(xy * 8).astype(np.int32)], False, tuple(float(x) for x in rgb('#3e3a58')), 2, cv2.LINE_AA, 3)
     # the ridge: one dark line, a little broken
     p0, p1 = cam.project(A + np.array([[-Lx / 2 - ov, 0, Hr], [Lx / 2 + ov, 0, Hr]]))[0]
     cv2.line(col, tuple(np.round(p0 * 8).astype(int)), tuple(np.round(p1 * 8).astype(int)), tuple(float(x) for x in rgb(TP['roof'][0])), 2, cv2.LINE_AA, 3)
