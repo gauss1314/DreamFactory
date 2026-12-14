@@ -519,7 +519,7 @@ def act_s5(f, M):
     # faces read), the near paw under it, the far paw round it
     # (low enough that the gull's head sits under the otter's chin and both faces read; the head stretched up)
     P = stretch(P, 2.5)
-    P['pawL'] = (P['chest'][0] + 12.0, P['chest'][1] - 27.0, -7.0); P['elbL'] = (.3, -.6, -1); P['gripL'] = .6
+    P['pawL'] = (P['chest'][0] + 12.5, P['chest'][1] - 21.0, -7.5); P['elbL'] = (.3, -.6, -1); P['gripL'] = .6
     P['pawR'] = (P['chest'][0] + 13.0, P['chest'][1] - 17.0, 6.0); P['elbR'] = (.3, -1, 1); P['gripR'] = .6
     P['hpitch'] = -.16; P['look'] = (.3, -.6); P['hyaw'] = -.22
     if P.pop('_door_push', 0.0) > 0:
@@ -540,7 +540,8 @@ def act_s5(f, M):
     sw = -.12 + .10 * math.sin(d / 3.2) if walking else -.05
     grip = paw_tip(V, P, 'L', -1.5) + [0, 2.0 * k]
     fn, lp = props.lantern_hung(grip, props.LANTERN_REL * M['scale'], swing=sw, f=f, seed=5, light=M.get('light'), amb=env.amb, snow=1.0)
-    extra.append((V.p(P['pawL'])[2] + 3.0 * k, fn))
+    # in front of the bundle (the near arm's pass, after the gull): it dangles below the gull from the wrist
+    extra.append(('front', fn))
     pts['lantern'] = lp['flame']
     extra.append(('front', snow_layer(V, P, k, env, seed=5)))
     # facing only on the flat: walking the top to the door, and stepping in over the sill after the push;
@@ -789,12 +790,17 @@ def act_s12(f, M):
     walking = 40 <= d < 56
     P = LK._walk(.5 * st, step=8.0, lift=3.0) if walking else O.pose()
     P['pawL'] = (10.0, 40.0, -8.0); P['pawR'] = (10.0, 40.0, 8.0)
-    # the reach that does not happen
-    re_ = seg(d, 56, 72) * (1 - seg(d, 84, 104))
-    P = lean(P, .12 * re_)
-    P['pawR'] = tuple(np.array([10.0, 40.0, 8.0]) * (1 - re_) + np.array([24.0, 52.0, 6.0]) * re_)
-    P['elbR'] = (.2, -.6, 1); P['gripR'] = .3 * re_
-    P['look'] = (.5, .1); P['hpitch'] = .05
+    # the reach that does not happen: 2.5 s it leans in and puts out the right paw toward the gull, 3.0 s the paw
+    # stops short in the air (a hold, the fingers half open), then it draws the paw back to its chest, slowly
+    re_ = seg(d, 60, 72) * (1 - seg(d, 82, 100))
+    hold = seg(d, 72, 76) * (1 - seg(d, 82, 88))
+    P = lean(P, .30 * re_)
+    P = shift(P, df=4.0 * re_)
+    P['pawR'] = tuple(np.array([10.0, 40.0, 8.0]) * (1 - re_) + np.array([38.0, 58.0, 2.0]) * re_ - np.array([4.0, 1.5, 0.0]) * hold)
+    P['elbR'] = (.2, -.6, 1); P['gripR'] = .15 * re_ + .5 * hold
+    P['pawL'] = tuple(np.array([10.0, 40.0, -8.0]) * (1 - re_) + np.array([13.0, 43.0, -7.0]) * re_)
+    P['look'] = (.5 + .3 * re_, .1 + .3 * re_); P['hpitch'] = .05 + .1 * re_
+    P['mouth'] = .25 * re_ * (1 - hold)
     P['ears'] = keys(d, [(0, .3), (56, .1), (88, .1), (100, .55), (gust, .55)])
     P['squint'] = keys(d, [(0, .1), (84, .1), (100, .3)])
     if d >= gust:
