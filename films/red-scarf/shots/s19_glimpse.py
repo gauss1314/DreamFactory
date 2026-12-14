@@ -51,7 +51,7 @@ def _glimpse_path(D=3.0, z=None, ride=.6):
     """the gull, out over the sea (D m from the lamp) at the beam's own height, flying the way the beam turns but
     slower than it (ride x its speed on screen): at 7.5 s it is in the beam's middle, dark against the lit air, the
     beam overtakes it and it is gone.  -> two frame points (glimpse - .5 s, right; glimpse + .5 s, left)"""
-    z = Z_BEAM + .13 if z is None else z           # just above the axis: the whole shape clears the sill, still in the bright core
+    z = Z_BEAM + .09 if z is None else z           # just above the axis: the whole shape clears the sill, still in the bright core
     mid = _beam_pt(GL, D, z)
     v = (_beam_pt(GL + .1, D, z) - _beam_pt(GL - .1, D, z)) / .2 * ride
     return [tuple(float(c) for c in np.round(mid - v * .5, 1)), tuple(float(c) for c in np.round(mid + v * .5, 1))]
@@ -72,17 +72,17 @@ _win_az = math.radians(222.6)
 def clear_night():
     """a clear night over the sea, painted: deep blue overhead, paler at the horizon, stars, the moon high on the
     right with a soft ring, its road on the water; a few thin bands of cloud low down.  Cached."""
-    path = cache_path(f'rs_s19_sky_v2_{LR.layout_tag(CK)}.npy')
+    path = cache_path(f'rs_s19_sky_v3_{LR.layout_tag(CK)}.npy')
     if os.path.exists(path): return np.load(path).astype(f32)
     d = _CAM.rays(); d = d / np.linalg.norm(d, axis=-1, keepdims=True)
     az = np.arctan2(d[..., 1], d[..., 0]); el = np.arcsin(np.clip(d[..., 2], -1, 1))
-    g = ramp(np.clip(el / .7, 0, 1), [(0, '#3c4a80'), (.15, '#2a3466'), (.5, '#1c2452'), (1, '#121838')])
+    g = ramp(np.clip(el / .7, 0, 1), [(0, '#2c3664'), (.15, '#1e264e'), (.5, '#141a3e'), (1, '#0c1028')])
     mo_az, mo_el = math.radians(165), .30
     dm = np.hypot(((az - mo_az + math.pi) % (2 * math.pi) - math.pi) * np.cos(el), el - mo_el)
-    g = g + (np.exp(-(dm / .30) ** 2) * .55 + np.exp(-(dm / .09) ** 2) * .5)[..., None] * rgb('#4a5a98')
+    g = g + (np.exp(-(dm / .30) ** 2) * .40 + np.exp(-(dm / .09) ** 2) * .5)[..., None] * rgb('#4a5a98')
     n1 = fbm(H, W, (220, 70, 25), (1, .5, .25), 191, aspect=4.0)
     band = np.clip(1 - np.abs(el - .07 - .03 * n1) / .035, 0, 1) * np.clip(n1 + .2, 0, 1)
-    g = g * (1 - .6 * band[..., None]) + band[..., None] * rgb('#2e3868') * .6
+    g = g * (1 - .6 * band[..., None]) + band[..., None] * rgb('#222a54') * .6
     g = np.where((dm < .022)[..., None], rgb('#eef0ff'), g)
     r = np.random.default_rng(1913)
     st = np.zeros((H, W), f32)
@@ -90,7 +90,7 @@ def clear_night():
         st[int(y_), int(x_)] = b_
     st = cv2.GaussianBlur(st, (0, 0), .8) * 3 * (el > .04) * (1 - band) * np.clip(dm / .25, 0, 1)
     g = g + st[..., None] * rgb('#dfe6ff')
-    sea = ramp(np.clip(-el / .12, 0, 1), [(0, '#202c5a'), (1, '#0e1534')])
+    sea = ramp(np.clip(-el / .12, 0, 1), [(0, '#18204a'), (1, '#0a1028')])
     road = np.exp(-(((az - mo_az + math.pi) % (2 * math.pi) - math.pi) / .05) ** 2) * (fbm(H, W, (30, 10), (1, .5), 192, aspect=6) > .5)
     sea = sea + road[..., None] * rgb('#b8c4f0') * .5
     g = np.where((el < -.012)[..., None], sea, g)
@@ -114,9 +114,9 @@ class Shot:
              lens=_px(LENS_PT), wick=_px(LR.FLAME), step=_px((.33 * math.cos(-.35), .33 * math.sin(-.35), LR.PLINTH[2])),
              window=_px((2.4 * math.cos(_win_az), 2.4 * math.sin(_win_az), .85)),
              glimpse_path=_gp, glimpse_scale=round(.28 * _sc((3.0 * math.cos(_win_az), 3.0 * math.sin(_win_az), Z_BEAM))),
-             glimpse_col='#2a2638',
+             glimpse_col='#16152a',
              order=('otter', 'gull'),
-             light=dict(dir=(.95, -.30), color='#ffb458', amt=.85),
+             light=dict(dir=(.95, -.30), color='#ffb458', amt=.78),
              fill=dict(dir=(-.6, -.8), color='#4a5aa0', amt=.35),
              beam=beam_axis)
 
@@ -145,7 +145,7 @@ class Shot:
     def lights(self, f):
         fl = flicker(f)
         rot = world.lens_angle(KEY, f)
-        return fl, rot, self.room.light(lamp=.85 * fl, rot=rot, amb=.42, amb_col='#262440', moon=.35, moon_col='#7080c0', beams=.45)
+        return fl, rot, self.room.light(lamp=.55 * fl, rot=rot, amb=.30, amb_col='#18205a', moon=.26, moon_col='#5068c0', beams=.50)
 
     def frame(self, f):
         R = self.room
