@@ -173,6 +173,21 @@ def scarf_held_fn(anchor, d0, key, f, M, env, seed=0, droop=.9, flutter=1.0, lif
     return SC.band_fn(pts, w, env, seed=seed + tw(f) // 2, twist=tw_, fringe=fringe), pts
 
 
+def ripple(path, amp, t, waves=2.2, speed=2.4, ph=0.0):
+    """a travelling ripple down a band held at path[0]: each point pushed sideways (along the local normal),
+    growing toward the free end, so a long scarf in a wind waves instead of standing out like a plank"""
+    Pp = np.asarray(path, float)
+    if len(Pp) < 3:
+        return Pp
+    seglen = np.hypot(*np.diff(Pp, axis=0).T)
+    u = np.r_[0.0, np.cumsum(seglen)] / max(seglen.sum(), 1e-6)
+    tg = np.gradient(Pp, axis=0)
+    tg = tg / (np.hypot(tg[:, 0], tg[:, 1])[:, None] + 1e-9)
+    nr = np.c_[-tg[:, 1], tg[:, 0]]
+    w = amp * u ** 1.1 * (np.sin(2 * PI * (u * waves - t * speed) + ph) + .35 * np.sin(2 * PI * (u * waves * 2.1 - t * speed * 1.7) + 1.3 * ph))
+    return Pp + nr * w[:, None]
+
+
 # ================================================================== s2: the shore
 # right paw carries the lantern, walks right to left in the snow 0-4.3 s; 4.5 s a faint cry: stops dead, ears up,
 # the head turns down to the left.
@@ -1051,7 +1066,9 @@ def act_s18(f, M):
     wave, tie = ev_f('s18', 'wave'), ev_f('s18', 'tie')
     on_neck = int(round((world.ev('s18', 'tie') + 1.2) * FPS))
     x = .5 * (float(M['x0']) + float(M['x1']))
-    env = env_for('s18', M, rim=1.4)
+    # against the sun (low on the left): the face and front fall into a cool shade, a hot rim runs down the
+    # sun-side edge, and the scarf glows where the light comes through it
+    env = env_for('s18', M, rim=1.8, front=-.55, dark=.24, rim2=.35)
     yaw = PI - .95
     P = O.pose()
     br = .4 * math.sin(2 * PI * f / 54.0)
@@ -1105,8 +1122,12 @@ def act_s18(f, M):
         if d < tie:
             # flying from the fist, the whole length out in the wind
             fl = .4 + .6 * up
-            fn, path = scarf_held_fn(tipL, (-.35, -1.0), 's18', f, M, env, seed=18, droop=1.0 - .8 * up, flutter=1.0 + .5 * up, length=1.0,
-                                     lift=.45 * up)
+            fn, path = scarf_held_fn(tipL, (-.35, -1.0), 's18', f, M, env, seed=18, droop=1.0 - .75 * up, flutter=1.0 + 1.6 * up, length=1.0,
+                                     lift=.40 * up, twist=lambda u, t_=d / FPS: .55 * math.sin(u * 7.0 - t_ * 9.0) + .15)
+            # flying out in the wind: ripples run down it from the fist to the fringe (on twos)
+            path = ripple(path, .07 * SC.SCARF_REL * Hs * (.3 + .7 * up), d / FPS, ph=1.1)
+            fn = SC.band_fn(path, SC.WIDTH_REL * Hs * .9, env, seed=18 + d // 2, twist=lambda u, t_=d / FPS: .55 * math.sin(u * 7.0 - t_ * 9.0) + .15,
+                            fringe=(False, True))
         else:
             # round the neck: from the right paw behind the neck to the left paw, the ends hanging
             nk = np.asarray(P['neck'], float)
@@ -1118,7 +1139,7 @@ def act_s18(f, M):
             bl = seg(d, tie, tie + 16)
             if bl < 1:
                 # coming down out of the wind: the flying shape eases into the loop round the neck
-                _, fly = scarf_held_fn(tipL, (-.35, -1.0), 's18', f, M, env, seed=18, droop=1.0 - .8 * up, flutter=1.0 + .5 * up, length=1.0, lift=.45 * up)
+                _, fly = scarf_held_fn(tipL, (-.35, -1.0), 's18', f, M, env, seed=18, droop=1.0 - .75 * up, flutter=1.0 + 1.6 * up, length=1.0, lift=.40 * up)
                 A = resample(fly, max(2.0, Hs * .01)); B = resample(path, max(2.0, Hs * .01))
                 m_ = 40
                 ia = np.linspace(0, len(A) - 1, m_); ib = np.linspace(0, len(B) - 1, m_)
