@@ -27,10 +27,10 @@ PAL = {
                 cloud=('#f6f4f0', '#dcdee6', '#c0c6d8', '#9aa4c0'), cloud_mist='#dce2ec', strata=('#eef0f2', '#d6dce8', '#c8d2e2'),
                 sea_near='#355f88', sea_mid='#4c78a0', sea_far='#7ea2c0', haze='#c4d4e2',
                 lit='#8cb0cc', trough='#2e4c78', foam='#f0f6ff', glint='#fffaf0', sun='#fffaf0', glow='#fff4e0'),
-    'golden': dict(sky=[(0, '#9fb0c8'), (.35, '#d8c2a8'), (.7, '#eec694'), (1, '#f2c890')],
-                   cloud=('#fff2dc', '#f4d2a8', '#d8a890', '#a88c98'), cloud_mist='#f0d0a8', strata=('#ffe8c4', '#f2c8a0', '#e8b088'),
-                   sea_near='#666a8c', sea_mid='#8a8094', sea_far='#cca898', haze='#ecc8a0',
-                   lit='#e8c49c', trough='#4a5278', foam='#fff2dc', glint='#fff4d8', sun='#fff6dc', glow='#ffe6b8',
+    'golden': dict(sky=[(0, '#b49298'), (.25, '#d6a08a'), (.55, '#e4a67a'), (.8, '#ecba82'), (1, '#f4d09a')], glow_r=1500., glow_amt=.40,
+                   cloud=('#ffe6bc', '#e8ae86', '#bc7e80', '#86688a'), cloud_mist='#eab88e', strata=('#ffe0ac', '#f2b886', '#dc9a7a'),
+                   sea_near='#5e5a84', sea_mid='#86788e', sea_far='#d0a088', haze='#ecb888',
+                   lit='#eab88c', trough='#4a4a74', foam='#fff0d4', glint='#fff0c8', sun='#fff4d0', glow='#ffd28a',
                    sheen_sv=.42, sheen_sh=.10, sky_refl=.18),
     'sunset': dict(sky=[(0, '#5e5a90'), (.38, '#a86e98'), (.72, '#e08a78'), (1, '#f0b070')],
                    cloud=('#ffd8a8', '#f0a888', '#c07a8c', '#7a6290'), cloud_mist='#e0a08c', strata=('#ffcc98', '#f0a080', '#d08a88'),
@@ -79,7 +79,7 @@ def sky_plate(h, w, hz, sun_xy, pal, seed=1, banks=(), strata=True, sun_disc=Tru
     base = ramp(np.broadcast_to(t, (h, w)), P['sky'])
     sx, sy = sun_xy
     d = np.sqrt((x - sx) ** 2 + ((y - sy) * 1.4) ** 2)
-    base = base + (np.exp(-(d / 900.) ** 1.3) * .30)[..., None] * (rgb(P['glow']) - base)
+    base = base + (np.exp(-(d / P.get('glow_r', 900.)) ** 1.3) * P.get('glow_amt', .30))[..., None] * (rgb(P['glow']) - base)
     base = base + (np.exp(-(d / 200.) ** 2) * .25)[..., None] * (rgb(P['sun']) - base)
     # the wash is never one smooth gradient: broad uneven passes of the brush, a little warmer here, cooler there
     wv = fbm(h, w, (520, 210, 80), (1, .5, .25), seed + 2, aspect=2.5)

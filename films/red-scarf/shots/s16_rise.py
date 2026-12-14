@@ -10,7 +10,7 @@ import world
 
 KEY = 's16'
 PAD = 460
-SET = G.GallerySet(KEY, 'a', dict(yaw=8., eh=.30, er=1.2, focal=950., hz=930.), 'golden', sun_off=38., ver='v2', pad=PAD,
+SET = G.GallerySet(KEY, 'a', dict(yaw=8., eh=.30, er=1.2, focal=950., hz=930.), 'golden', sun_off=38., ver='v5', pad=PAD,
                    banks=((1450, 760, 1100, 330, 7), (380, 520, 620, 170, 8), (1750, -60, 760, 240, 9), (700, -300, 560, 150, 10), (120, 900, 500, 120, 11)),
                    sky_seed=21)
 OTTER_AZ, OTTER_R = -8.5, 2.66
@@ -54,6 +54,39 @@ class Shot(G.GalleryShot):
         M['pan'] = pan(f)
         return M
 
+    def before_gull(self, img, f, M):
+        self._pre = img.copy()          # this frame only: the sky behind the gull, to find the gull's pixels after
+        return img
+
+    def after_gull(self, img, f, M):
+        """the low sun right behind the bird: its body goes down to a deep warm silhouette, only the feather edges keep
+        the light (a thin burning gold line on the sun's side).  Found as what the gull's draw changed."""
+        import cv2
+        pre = self._pre; self._pre = None
+        d = np.abs(img - pre).sum(-1)
+        m = np.clip(d / .06, 0, 1).astype(np.float32)
+        ys, xs = np.nonzero(m > .5)
+        if len(ys) < 30: return img
+        y0, y1, x0, x1 = max(0, ys.min() - 24), min(H, ys.max() + 25), max(0, xs.min() - 24), min(W, xs.max() + 25)
+        mm = m[y0:y1, x0:x1]
+        r = float(np.clip(np.sqrt((mm > .5).sum()) / 14., 1.5, 5.))          # edge band ~ size of the bird
+        inner = cv2.GaussianBlur(cv2.erode(mm, cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (int(2 * r) | 1,) * 2)), (0, 0), r * .7)
+        sub = img[y0:y1, x0:x1]
+        dark = np.float32([.50, .40, .40])                     # multiply toward a deep warm brown-violet
+        k = (inner * .70)[..., None]
+        sub = sub * (1 - k) + sub * dark * k
+        # the edge facing the sun catches it: the band (mask minus core), weighted to the sun's side
+        band = np.clip(mm - inner, 0, 1)
+        sx, sy = M['sun']
+        gy, gx = np.gradient(cv2.GaussianBlur(mm, (0, 0), r))
+        yy, xx = np.mgrid[y0:y1, x0:x1].astype(np.float32)
+        tx, ty = sx - xx, sy - yy; tn = np.sqrt(tx * tx + ty * ty) + 1e-3
+        facing = np.clip(-(gx * tx + gy * ty) / tn / (np.sqrt(gx * gx + gy * gy) + 1e-4), 0, 1)
+        g = (band * (.25 + .75 * facing) * .85)[..., None]
+        sub = comp.screen(sub, g * np.float32([1.0, .84, .56]))
+        img[y0:y1, x0:x1] = sub
+        return img
+
     def extra_near(self, img, f, M):
         # the low sun behind everything: a warm veil of glare over the left of the picture, strongest at the sun
         sx, sy = M['sun']
@@ -62,4 +95,4 @@ class Shot(G.GalleryShot):
         g = np.exp(-(d / 520.) ** 1.5) * .16
         import cv2
         g = cv2.resize(g, (W, H), interpolation=cv2.INTER_LINEAR)[..., None]
-        return comp.screen(img, g * np.float32([1.0, .86, .62]))
+        return comp.screen(img, g * np.float32([1.0, .80, .50]))
