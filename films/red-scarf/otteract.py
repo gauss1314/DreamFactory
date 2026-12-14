@@ -432,9 +432,11 @@ def act_s4(f, M):
                 lo = gc + np.array([0.0, .35 * gs])
                 th = np.linspace(0, 1, 22)
                 mid = (a_ + b_) / 2
-                arcp = np.array([a_ * (1 - s) ** 2 + 2 * s * (1 - s) * (lo * dr + (mid + [0, .5 * Hs]) * (1 - dr)) + b_ * s * s for s in th])
+                ctl = (lo * .6 + mid * .4) * dr + (mid + [0, .5 * Hs]) * (1 - dr)
+                arcp = np.array([a_ * (1 - s) ** 2 + 2 * s * (1 - s) * ctl + b_ * s * s for s in th])
                 path = arcp
-            fn = SC.band_fn(path, SC.WIDTH_REL * Hs * .8, env, seed=4 + d // 2, twist=lambda u: .5 * math.sin(u * 9.0 + 1.0) + .25, fringe=(True, True))
+            fn = SC.band_fn(path, SC.WIDTH_REL * Hs * .8, env, seed=4 + d // 2, twist=lambda u: .22 * math.sin(u * 5.0 + 1.0) + .12, fringe=(True, True),
+                            t=d / FPS, wind=wind_of('s4', f))
             extra.append(('front', fn))
             pts_a, pts_b = path[0], path[-1]
             others.append(dict(name='围巾', prop=True, x=float(path[:, 0].mean()), y=float(path[:, 1].max()), s=1.0,
