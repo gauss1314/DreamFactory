@@ -92,6 +92,13 @@ class Shot:
         q = _CAM.project(np.array(ring(0.) + ring(DRUM[3]), float))[0]
         cv2.fillPoly(dm, [cv2.convexHull(np.round(q).astype(np.int32))], 1.0, cv2.LINE_AA)
         self.drum_m = cv2.GaussianBlur(dm, (0, 0), 1.0)
+        # quarter-size ray buffers for the beams in the air (as in s19): view directions, and how far each ray goes
+        # before it meets the room; through the glass it goes on over the sea
+        q = 4
+        d = _CAM.rays()[::q, ::q].astype(np.float64)
+        self.rd = d / np.linalg.norm(d, axis=-1, keepdims=True)
+        P = self.room.P[::q, ::q].astype(np.float64)
+        self.rlen = np.where(self.room.mat[::q, ::q] == LR.M_GLASS, 1e4, np.linalg.norm(P - np.asarray(_CAM.eye, float), axis=-1))
         # one gouache pass over the lit room (frame 0, before the lamp and the characters), kept as a fixed brush layer
         Lt0 = self.room.light(lamp=flicker(0), rot=world.lens_angle(KEY, 0), amb=1.0, moon=.75, moon_col='#8090d0', beams=.55)
         self.brush = LR.gouache_layer(self.room, self.room.render(Lt0), f'{KEY}_{LR.layout_tag(CK)}', seed=71)
@@ -156,7 +163,7 @@ class Shot:
         cx, cy = self.M['wick']
         img = comp.glow(img, cx, cy - 20, 520, '#ff9e48', .15 * fl, 2.2)
         img = comp.glow(img, cx, cy - 20, 190, '#ffc878', .15 * fl, 1.8)
-        img = comp.screen(img, self.shafts(f)[..., None] * rgb('#ffcf88') * .30)
+        img = comp.screen(img, self.shafts(f)[..., None] * rgb('#ffe2ac') * .5)
         return img
 
     def facing(self, f):
@@ -168,53 +175,39 @@ class Shot:
         return math.exp(-(dd / .16) ** 2)
 
     def shafts(self, f):
-        """the two beams in the air of the room, from the lens out to the glass: soft cones that turn with the lens.
-        A cone is cut short where it would pass too near the camera (its length moves smoothly with the angle), and
-        fades as it swings round to look at us; then the camera stands in the beam, and the air round the lens
-        glows instead, rising and falling smoothly with the angle (self.facing)."""
+        """the two beams in the air, drawn the way s19 draws them: for each view ray, its closest approach to a beam's
+        axis gives a soft cone that runs in the room up to the first thing the ray meets, and on through the glass out
+        over the night.  A beam fades smoothly as it swings round to look at us (then the camera stands in it and the
+        air round the lens glows instead, self.facing), so nothing floods the frame when it passes over the camera."""
         rot = world.lens_angle(KEY, f)
-        m = np.zeros((H // 4, W // 4), f32)
-        eye = _CAM.eye
+        e = np.asarray(_CAM.eye, float); O = np.array([0., 0., float(LR.FLAME[2])])
+        d = self.rd
+        w0 = e - O
+        out = np.zeros(d.shape[:2])
         for az in (rot + math.pi / 2, rot + 3 * math.pi / 2):
-            c, s_ = math.cos(az), math.sin(az)
-            # off-axis angle of the camera from this beam: the cone fades smoothly as it comes round to us
             da = abs((az - EYE_AZ + math.pi) % (2 * math.pi) - math.pi)
             wc = 1 - math.exp(-(da / .45) ** 2)
             if wc < .01: continue
-            # length: stop the cone before its axis comes within 1.0 m of the camera
-            ax = np.array([c, s_, 0.])
-            rel = eye - LR.FLAME
-            along = float(rel @ ax); perp = float(np.linalg.norm(rel - along * ax))
-            # (eased in as the axis swings within 1.3 m of the eye, so the length never jumps)
-            r_in = min(LR.R_WALL, max(.45, along - math.sqrt(max(1.0 - perp * perp, 0))))
-            e = min(1., max(0., (1.3 - perp) / .4)); e = e * e * (3 - 2 * e) if along > 0 else 0.
-            r_end = LR.R_WALL - (LR.R_WALL - r_in) * e
-            # and before it comes near the camera's own plane (else its corners fly off the frame edge)
-            z0 = float(_CAM.cam(LR.FLAME)[2]); dz = float(_CAM.cam(LR.FLAME + ax)[2]) - z0
-            if dz < 0:
-                r_end = max(.45, min(r_end, (z0 - .9) / -dz))
-            pts = []
-            for r in np.linspace(.30, r_end, 9):
-                w = .07 + .10 * r
-                for u, v in ((-w, -w), (w, -w), (w, w), (-w, w)):
-                    pts.append((r * c - u * s_, r * s_ + u * c, LR.FLAME[2] + v))
-            q, z = _CAM.project(np.array(pts, float))
-            ok = z > .15
-            if ok.sum() < 6: continue
-            q = q[ok] / 4
-            if np.abs(q).max() > 4 * W: q = np.clip(q, -2 * W, 2 * W)
-            lay = np.zeros_like(m)
-            cv2.fillPoly(lay, [cv2.convexHull(np.round(q).astype(np.int32))], 1.0, cv2.LINE_AA)
-            m = np.maximum(m, lay * wc)
-        m = cv2.GaussianBlur(m, (0, 0), 6)
-        m = cv2.resize(m, (W, H), interpolation=cv2.INTER_LINEAR)
-        # fainter far from the flame: weigh by screen distance from the wick
-        wx, wy = self.M['wick']
-        yy, xx = np.ogrid[:H, :W]
-        m = m * np.exp(-(((xx - wx) / 1100.) ** 2 + ((yy - wy) / 700.) ** 2))
+            u = np.array([math.cos(az), math.sin(az), 0.])
+            b = d @ u
+            dd = d @ w0; ee = float(u @ w0)
+            den = np.maximum(1 - b * b, 1e-6)
+            sc = (b * ee - dd) / den                 # along the view ray
+            tc = (ee - b * dd) / den                 # along the beam
+            pr = e + d * sc[..., None]; pb = O + u * tc[..., None]
+            dist = np.linalg.norm(pr - pb, axis=-1)
+            wid = .05 + .035 * np.maximum(tc, 0)
+            core = np.exp(-(dist / wid) ** 2)
+            ok = (tc > .30) & (sc > .30) & (sc < self.rlen)
+            fade = np.clip((tc - .30) / .4, 0, 1) / (1 + (np.maximum(tc, 0) / 25.) ** 2)
+            out = np.maximum(out, core * ok * fade * wc)
+        m = cv2.resize(out.astype(f32), (W, H), interpolation=cv2.INTER_LINEAR)
+        m = cv2.GaussianBlur(m, (0, 0), 2.0)
         k = self.facing(f)
         if k > .005:
             # the camera in the beam: the air round the lens glows, a wide soft disc centred on the glass
+            wx, wy = self.M['wick']
+            yy, xx = np.ogrid[:H, :W]
             r2 = ((xx - wx) / 820.) ** 2 + ((yy - wy + 30) / 680.) ** 2
             m = np.maximum(m, (.55 * k * np.exp(-r2)).astype(f32))
         return m.astype(f32)
