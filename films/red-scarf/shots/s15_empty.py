@@ -66,6 +66,18 @@ class Shot:
         self.near_a = np.clip(self.rail[..., 3] + self.floor[..., 3], 0, 1)
         self.gull = _gull_shape(1500)
         self.t_sh = float(self.scene['events']['shadow'])
+        # the sun is off to the left: its light fills that side of the out-of-focus air (a broad warm bloom)
+        sx, sy = S.sun
+        yy, xx = np.mgrid[0:H, 0:W].astype(f32)
+        u = np.array([sx - W / 2, sy - H / 2]); u /= np.linalg.norm(u)
+        q = np.clip(((xx - W / 2) * u[0] + (yy - H / 2) * u[1]) / W + .15, 0, 1)
+        self.bloom = (q ** 1.5 * .30)[..., None] * rgb('#fff0d8')
+        # the defocus disc of the lens (a slightly soft-edged round, as the paint would dab it)
+        r = 11
+        k = np.zeros((2 * r + 3, 2 * r + 3), f32)
+        cv2.circle(k, (r + 1, r + 1), r, 1., -1, cv2.LINE_AA)
+        k = cv2.GaussianBlur(k, (0, 0), .8); self.disc = k / k.sum() * 9.
+        self.seamask_s = cv2.resize(S.seamask[S.pad:] if S.pad else S.seamask, (W // 2, H // 2), interpolation=cv2.INTER_AREA)
 
     def _shadow(self, f):
         """the bird's shadow: 0..1 over the picture at frame f (on ones: it is fast); zero away from the event"""
@@ -90,7 +102,14 @@ class Shot:
         S = self.S
         img = S.far.copy()
         img = S.fx.draw(img, f, mask=S.seamask)
+        # the glitter on the far water, thrown out of focus: each spark opens into a soft disc that comes and goes
+        lum = img @ np.float32([.3, .59, .11])
+        top = lum - cv2.GaussianBlur(lum, (0, 0), 6)            # only the sparks, not the bright haze on the horizon
+        spark = cv2.resize(np.clip((top - .07) / .10, 0, 1), (W // 2, H // 2), interpolation=cv2.INTER_AREA) * 4 * self.seamask_s
+        bok = cv2.resize(cv2.filter2D(spark, -1, self.disc), (W, H), interpolation=cv2.INTER_LINEAR)
         img = cv2.GaussianBlur(img, (0, 0), FOCUS['far'])
+        img = comp.screen(img, np.clip(bok, 0, .55)[..., None] * rgb('#fff6e4'))
+        img = comp.screen(img, self.bloom)
         img = comp.over(img, self.floor)
         img = comp.over(img, self.rail)
         import otteract
