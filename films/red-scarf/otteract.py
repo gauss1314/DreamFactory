@@ -809,6 +809,19 @@ def act_s13(f, M):
     env = env_for('s13', M, rim=1.1)
     yaw = PI - .2
     hitf = grab - 6
+    # the floor at the foot of the rail (the posts stand on it), a little in front of them: it lands there, so the
+    # hind feet are on the walkway behind the bar, not in the air; and its size there (further from us)
+    posts = M.get('posts')
+    if posts:
+        pb = sorted((float(q[0][0]), float(q[0][1])) for q in posts)
+        G_r = float(np.interp(x_rail, [q[0] for q in pb], [q[1] for q in pb])) + 6.0
+    else:
+        G_r = G - .10 * Hs
+    hz = float(M.get('horizon', G - Hs))
+    k_r = k * max(.6, (G_r - hz) / max(G - hz, 1.0))
+    # it climbs: the hind feet go onto the lowest bar (10 cm), so the chest comes over the 26 cm one
+    rails_ = M.get('rails')
+    y_low = rail_y(rails_[0], x_rail + .05 * Hs) - 1.5 * k_r if rails_ else G_r - 10.0 * k_r
     pts, extra, others = {}, [], []
     if d < lunge:
         # alarm, then the coil: down low, weight back, both paws drawn in
@@ -827,7 +840,7 @@ def act_s13(f, M):
         u = (d - lunge) / float(hitf - lunge)
         x = x_start + (x_rail + .10 * Hs - x_start) * (1 - (1 - u) ** 1.6)
         P = O.pose()
-        P = lean(P, .95 + .2 * u)
+        P = lean(P, .95 - .10 * u)
         P = stretch(P, 6.0 * (1 - abs(2 * u - 1)))
         P['footL'] = (-14.0 - 6 * u, 6.0, -8.0); P['footR'] = (-6.0, 2.8 + 8 * (1 - u), 8.0); P['fpL'] = P['fpR'] = -.6
         # arms flung out ahead of the face (set after the lean, in the tipped body's own space)
@@ -836,33 +849,34 @@ def act_s13(f, M):
         P['elbL'] = (-.3, -1, -.3); P['elbR'] = (-.3, -1, .3); P['gripL'] = P['gripR'] = 0.0
         P['ears'] = 1.0; P['mouth'] = .7; P['look'] = (1.0, -.2)
         P['tail'] = tail_curve(ang=.35, curl=-.15, ln=44)
-        facing = 'left'
+        facing = None                                   # a leap, not a walk (and it goes into depth)
     else:
-        # over the rail: hips behind it, chest over it, the near arm down the outside to the scarf
+        # at the rail: up on its toes on the walkway, the body thrown forward over the bar (the bar across the
+        # chest), the near arm down the outside of the bar to the scarf
         x = x_rail + .05 * Hs
         hang = seg(d, hitf, grab)
         P = O.pose()
-        P = lean(P, 1.10 + .12 * hang)
-        # hind feet off the ground, dangling behind the bar; they scrabble once, then hang still
+        P = stretch(P, 2.0)
+        P = lean(P, .80 + .10 * hang)
+        # the hind feet on the lowest bar; one slips off it and scrabbles back, then both hold still
         scr = math.sin(d / 1.5) * (1 - seg(d, grab, grab + 10))
-        P['footL'] = (-12.0 + 3 * scr, 4.0, -8.5); P['footR'] = (-8.0 - 3 * scr, 7.0 + 2 * (1 - hang), 8.5); P['fpL'] = P['fpR'] = -.7
+        P['footL'] = (-6.0, 2.8, -8.5); P['footR'] = (-2.0 - 2.0 * scr, 2.8 - 4.0 * max(scr, 0), 8.5); P['fpL'] = P['fpR'] = -.15
         P['ears'] = keys(d, [(hitf, 1.0), (grab + 10, .9), (grab + 40, .6)])
         P['mouth'] = keys(d, [(hitf, .7), (grab + 8, .5), (grab + 30, .25)])
         P['look'] = (.6, -.9); P['hpitch'] = -.35
         P['tail'] = tail_curve(ang=.15, curl=.05, ln=42)
         facing = None
-    # the leap carries the body up so the chest comes down on the bar: lift the whole figure
-    ch = np.asarray(P['chest'], float)
-    x_ch = x + ch[0] * k * math.cos(yaw)
-    lift_full = max(0.0, (G - rail_y(R, x_ch)) - (ch[1] - 12.0) * k)
+    # the leap: an arc from the floor where it starts to the floor at the rail's foot, getting a little smaller
+    # as it goes away from us; at the rail, up on its toes (the heels lift the body a few units)
     if d < lunge:
-        lift = 0.0
+        Gl = G
     elif d < hitf:
         u_ = (d - lunge) / float(hitf - lunge)
-        lift = lift_full * min(1.0, 1.25 * math.sin(.5 * PI * u_))
+        k = k + (k_r - k) * u_
+        Gl = G + (y_low - G) * u_ - .16 * Hs * math.sin(PI * u_)
     else:
-        lift = lift_full
-    Gl = G - lift
+        k = k_r
+        Gl = y_low
     V0 = O.View(x, Gl, k, yaw=yaw, tilt=.08)
     if d >= hitf:
         # the near arm goes down over the outside of the bar to the scarf: straight down from the shoulder,
@@ -898,6 +912,17 @@ def act_s13(f, M):
         tt = (d - grab) / FPS
         unroll = min(1.0, .45 + tt * 1.4)
         fn, path = scarf_held_fn(tip, (-.2, 1.0), 's13', f, M, env, seed=13, droop=.6 - .3 * min(1, tt), flutter=1.6, lift=.15 * min(1, tt), length=unroll)
+        # 1.4-1.65 s the gull is still in the loop: the far end goes where its neck is (it jerks the band
+        # taut), then it slips out and the end lets go into the wind over four frames
+        rel = grab + int(round(.25 * FPS))
+        nk = _gull_neck('s13', f, M) if d < rel + 4 else None
+        if nk is not None:
+            Hs_ = H_otter(M)
+            tied = SC.slung(tip, nk, 1.06 * float(np.hypot(*(nk - tip))), SC.WIDTH_REL * Hs_, sag=.35, t=tt, wind=wind_of('s13', f), n=len(path), seed=13)
+            wf = seg(f, rel, rel + 4)
+            path = tied * (1 - wf) + path * wf if wf > 0 else tied
+            tw_ = lambda u, t_=tt: .35 * math.sin(u * 6.0 + t_ * 3.0 + 13) + .2
+            fn = SC.band_fn(path, SC.WIDTH_REL * Hs_, env, seed=13 + tw(f) // 2, twist=tw_, fringe=(False, True))
         extra.append(('front', fn))
         others.append(dict(name='围巾', prop=True, x=float(path[-1][0]), y=float(path[-1][1]), s=1.0,
                            points={'end': [float(tip[0]), float(tip[1])], 'a': [float(tip[0]), float(tip[1])], 'b': [float(path[-1][0]), float(path[-1][1])]}))
@@ -905,6 +930,28 @@ def act_s13(f, M):
     p.others = others
     p.near_arm = 'armL'
     return p
+
+
+_GULL_BUSY = [False]
+
+
+def _gull_neck(key, f, M):
+    """the gull lane's reported neck (where the scarf's loop is) this frame, or None.  The gull reads the otter's
+    paw at the grab, so a call from inside that read must not ask the gull again (re-entrancy guard only: no
+    state is kept between frames)."""
+    if _GULL_BUSY[0]:
+        return None
+    _GULL_BUSY[0] = True
+    try:
+        import gullact
+        for a in gullact.actors(key, f, M):
+            if a.get('name') == '海鸥' and 'neck' in (a.get('points') or {}):
+                return np.asarray(a['points']['neck'], float)
+    except Exception:
+        return None
+    finally:
+        _GULL_BUSY[0] = False
+    return None
 
 
 # ================================================================== s15: empty
