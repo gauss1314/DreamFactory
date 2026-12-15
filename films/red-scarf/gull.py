@@ -690,6 +690,13 @@ def scarf_wrap_layers(P, V, geo, env, w_wrap=1.0, t=0.0, wind=None, Hs=None, see
             fn = SC.band_fn(hang, wpx, env, seed=seed * 5 + 11 * j + 5, fringe=(False, True), t=t, wind=wind3)
             out.append(('back', fn))
         anchors.append(p2[-1])
+    # where the halves cross on the breast the band gathers into a soft tuck (once it is snug)
+    h, p3, vis = halves[-1]
+    ic = int(np.argmin(np.abs(np.pi - (np.pi + ext) * s)))
+    if e > .4 and vis[ic]:
+        g = (e - .4) / .6
+        out.append(('front', SC.bunch_fn(V.p(p3[ic])[:2] + [0.0, .1 * wpx], wpx * .52 * g, wpx * .44 * g, env,
+                                         seed=seed + 17, rot=-.5 * near, folds=2)))
     return out, anchors
 
 
@@ -739,8 +746,9 @@ def scarf_loose_layers(P, V, geo, env, wind=None, t=0.0, reach=None, slack=0.0, 
         Le = spare * frac
         if j == 0: Le *= 1 + 1.1 * slack
         d0 = np.array([dx_, 1.0])
-        flt = .45 + .6 * wind3[2]
-        pts = SC.held(ks, d0, Le, wpx, t, wind=wind3, droop=max(.25, .9 - .9 * wind3[2]), flutter=flt, n=14,
+        # soft knitted ends: a slow wave down them even in still air, a quick flutter in the wind
+        flt = .7 + .9 * wind3[2]
+        pts = SC.held(ks, d0, Le, wpx, t, wind=wind3, droop=max(.25, .95 - .75 * wind3[2]), flutter=flt, n=16,
                       seed=seed * 11 + 5 + j, lift=.6 * slack)
         if reach is not None and j == 0 and reach[2] > 0:
             # the long end pulled out toward the otter's paw: a shallow sag between the knot and the paw
