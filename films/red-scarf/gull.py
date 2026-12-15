@@ -754,11 +754,12 @@ def scarf_loose_layers(P, V, geo, env, wind=None, t=0.0, reach=None, slack=0.0, 
     for j, (frac, dx_, ph) in enumerate(((.58, .35, 0.0), (.42, -.25, 1.7))):
         Le = spare * frac
         if j == 0: Le *= 1 + 1.1 * slack
-        d0 = np.array([dx_, 1.0])
+        d0 = np.array([dx_ + 1.4 * wind3[0] * wind3[2], 1.0])      # they leave the knot already leaning downwind
         # soft knitted ends: a slow wave down them even in still air, a quick flutter in the wind
         flt = .7 + .9 * wind3[2]
-        pts = SC.held(ks, d0, Le, wpx, t, wind=wind3, droop=max(.25, .95 - .75 * wind3[2]), flutter=flt, n=16,
-                      seed=seed * 11 + 5 + j, lift=.6 * slack)
+        # (round 2) a soft end streams out downwind in the afternoon breeze (s10 0.45) rather than hanging
+        pts = SC.held(ks, d0, Le, wpx, t, wind=wind3, droop=max(.2, .95 - 1.3 * wind3[2]), flutter=flt, n=16,
+                      seed=seed * 11 + 5 + j, lift=.6 * slack + .25 * wind3[2])
         if reach is not None and j == 0 and reach[2] > 0:
             # the long end pulled out toward the otter's paw: a shallow sag between the knot and the paw
             a_ = float(np.clip(reach[2], 0, 1))
