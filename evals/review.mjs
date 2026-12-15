@@ -158,6 +158,8 @@ export async function reviewFilm(filmDir, { workDir, model, budget = 4, timeoutM
   if (!keep) await grabFrames(filmDir, workDir, opts);
   // the frames come from a pipeline run; the reviewer gets only the pictures
   fs.rmSync(path.join(workDir, 'run'), { recursive: true, force: true });
+  // kept beside the frames so the same review can be run by hand when the CLI can't start
+  fs.writeFileSync(path.join(workDir, 'PROMPT.txt'), PROMPT);
   const result = await runClaude(workDir, PROMPT, { model, budget, timeoutMin, transcript: path.join(workDir, 'transcript.jsonl') });
   const text = String(result?.result ?? '');
   let issues = null;
