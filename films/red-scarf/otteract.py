@@ -410,8 +410,26 @@ def act_s4(f, M):
                 if aw > 0:
                     pa_ = np.asarray(pa_) * (1 - aw) + np.array([12.0, 40.0, -7.0]) * aw
                     pb_ = np.asarray(pb_) * (1 - aw) + np.array([12.0, 40.0, 7.0]) * aw
+                # 5.5-6.6 s the paws go with the two ends as they come round the gull (the gull lane reports their
+                # roots), so it reads as the otter wrapping it; then they let go and come back to the chest
+                fw = seg(d, wrap, wrap + 4) * (1 - seg(d, wrap + 18, wrap + 28))
+                roots = _gull_points('s4', f, M, ('scarfA', 'scarfB')) if fw > 0 else None
+                if roots is not None:
+                    # it bends in over the gull to bring the ends round
+                    # (only a little: the head stays back, clear of the gull; the arms are drawn long)
+                    P = lean(P, .10 * fw)
+                    P = shift(P, df=3.0 * fw)
+                    P['armxL'] = P['armxR'] = 1.0 + .85 * fw
+                    P['hpitch'] = P.get('hpitch', 0.0) - .25 * fw
+                    ra, rb = roots
+                    # in this view the left paw has the end the gull lane calls A, the right paw B (they cross
+                    # on the breast, and the paws cross with them)
+                    fa = np.asarray(reach(P, 'L', near(V0, ra + [0, -1.0 * k], LK._shoulder(P, -1) + [14, -8, -2])))
+                    fb = np.asarray(reach(P, 'R', near(V0, rb + [0, -1.0 * k], LK._shoulder(P, 1) + [14, -8, 2])))
+                    pa_ = np.asarray(pa_) * (1 - fw) + fa * fw
+                    pb_ = np.asarray(pb_) * (1 - fw) + fb * fw
                 P['pawL'] = tuple(pa_); P['pawR'] = tuple(pb_); P['elbL'] = (0, -.4, -1); P['elbR'] = (0, -.4, 1)
-                P['gripL'] = P['gripR'] = 1.0 if d < wrap else .2
+                P['gripL'] = P['gripR'] = 1.0 if d < wrap else .2 + .7 * fw
                 P['look'] = keys(d, [(T['off'], (0.0, -.6)), (T['offer'], (.6, -.3)), (wrap, (.7, -.4))])
                 P['hpitch'] = -.15
         V0 = O.View(x, G, k, yaw=yaw, tilt=.10)
@@ -1047,6 +1065,25 @@ def _gull_neck(key, f, M):
         for a in gullact.actors(key, f, M):
             if a.get('name') == '海鸥' and 'neck' in (a.get('points') or {}):
                 return np.asarray(a['points']['neck'], float)
+    except Exception:
+        return None
+    finally:
+        _GULL_BUSY[0] = False
+    return None
+
+
+def _gull_points(key, f, M, names):
+    """the gull lane's reported points (screen px) by name this frame, or None if any is missing (same guard as
+    _gull_neck: the gull reads the otter's points, so a read from inside that read returns None)"""
+    if _GULL_BUSY[0]:
+        return None
+    _GULL_BUSY[0] = True
+    try:
+        import gullact
+        for a in gullact.actors(key, f, M):
+            pp = a.get('points') or {}
+            if a.get('name') == '海鸥' and all(n in pp for n in names):
+                return [np.asarray(pp[n], float) for n in names]
     except Exception:
         return None
     finally:
