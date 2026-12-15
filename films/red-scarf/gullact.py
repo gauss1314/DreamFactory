@@ -515,8 +515,10 @@ def act_s12(f, M):
         # lifted first (the peak about 0.4 s in), then thrown back over the top bar and away from us: it shrinks as
         # it goes out beyond the rail, drifts a little with the wind (right to left), and drops behind the bars and
         # then below the walkway's edge, which hides it (the shot draws rails and floor over the gull)
-        sc = 1.0 - .5 * _smooth01(tg / 1.6)
-        dx = -(110 * tg + 45 * tg * tg)
+        # (it only goes a little way out: in s13 it hangs just beyond the bars on the caught scarf, so it must not
+        # shrink to a far speck here; it drops steeply past the edge instead)
+        sc = 1.0 - .18 * _smooth01(tg / 1.2)
+        dx = -(80 * tg + 25 * tg * tg)
         dy = -(210 * tg) + 330 * tg * tg
         k = k * sc
         P['roll'] = -tg * 3.2
@@ -538,36 +540,54 @@ def _smooth01(u):
 
 
 def act_s13(f, M):
+    """s13 picks up where s12 left it: blown over the top bar it dropped past the walkway's edge, and the long end of
+    the scarf caught over the low bar (the 0.26 m one).  So it opens hanging there, beyond the bars and just below
+    the edge, head and thrashing wings above the edge line, choked by the loop round its neck.  Its weight drags the
+    caught end down off the bar; the otter's paw closes on that end at `grab` as it slips; one jerk, then the loops
+    run out and the gull drops out of sight below the edge."""
     t_ = f / FPS
-    grab, lunge = world.ev('s13', 'grab'), world.ev('s13', 'lunge')
-    k = k_of(M); gs = k * G.STAND_U
-    gx0, gy0 = M.get('grab', (840, 690))
+    grab = world.ev('s13', 'grab')
+    # it hangs about a quarter metre beyond the rail, so it is further off than the otter at the bars: the shot's
+    # gull_scale is 0.7 x the otter's at the otter's own distance; at the hanging point the camera's scale is about
+    # three quarters of that (gallery cam.scale at radius 3.05 m against 2.7 m).  A shot may give it as gull_scale_hang.
+    gs = float(M.get('gull_scale_hang') or .75 * (M.get('gull_scale') or .7 * M.get('scale', 300)))
+    k = gs / G.STAND_U
     ground = M.get('ground', 1010)
     gf = int(grab * FPS + .5)
     op, _ = otter_points('s13', gf, M)
-    paw = op.get('paw', np.array([gx0, gy0], float))
-    # where the loop round the neck is when the paw closes: beside and a little under the paw, beyond the low bar,
-    # so the gull hangs half hidden by the walkway's edge with its wings thrashing above it
-    neck_g = paw + np.array([-.85, .12]) * gs
-    # body centre sits below-behind the neck: the pose's neck is ~ (14, 44) units from the body origin
-    P = G.pose(head=(18.0, 60.0, 0.0), gape=.7, hpitch=.45, tuck=.55, puff=.4)
-    P = flail(P, f)
+    gx0, gy0 = M.get('grab', (840, 690))
+    paw = op.get('paw', np.array([gx0, gy0 + 80], float))
+    # the caught end: over the low bar straight above where the paw will close, sliding down off it from 0.7 s
+    bar = np.array([paw[0], rail_y(M, paw[0], 'rail_lean') if M.get('rail_lean') is not None else paw[1] - 70], float)
+    P = G.pose(head=(18.0, 62.0, 0.0), gape=.55, hpitch=.55, tuck=.15, puff=.45, pitch=-.1)
+    # hanging, it beats both wings out wide (not the tumble's flail, whose far wing stood up behind the head
+    # like a crest): spread, beating up and down on ones, the tips flung outward
+    for s_, ph in (('L', 0.0), ('R', 1.3)):
+        P['w' + s_ + '_spread'] = .88 + .12 * math.sin(f * .9 + ph)
+        P['w' + s_ + '_roll'] = .55 * math.sin(f * 1.25 + ph)
+        P['w' + s_ + '_bend'] = .25 + .2 * math.sin(f * 1.25 + ph + .8)
+        P['w' + s_ + '_sweep'] = .15
+    P['tailfan'] = .6 + .3 * math.sin(f * .7)
     if t_ < grab:
-        # blown back off the rail, tumbling down and away; the long end of the scarf streams up behind it
-        dt = grab - t_
-        nk = neck_g + np.array([.25, -.32]) * gs * min(dt, 1.4) / 1.4 + np.array([6 * math.sin(f * .9), 5 * math.cos(f * 1.3)])
-        rl = .9 + .35 * math.sin(t_ * 3.1)
-        reach_amt = seg(t_, grab - .55, grab - .05)
+        slip = seg(t_, .7, grab - .04)
+        end = bar * (1 - slip) + paw * slip
+        # hangs below and a little downwind (left) of the caught end, swinging; slides lower as the loops give
+        hang = 150 + 40 * seg(t_, 0.0, grab)
+        swing = math.sin(t_ * 3.4 + .6) * (1 - .4 * seg(t_, 0, grab))
+        nk = end + np.array([-48 - 16 * swing, hang]) + np.array([3 * math.sin(f * 1.1), 2 * math.cos(f * 1.7)])
+        rl = .18 * swing - .1
+        reach = (end[0], end[1], 1.0)
     else:
         tf = t_ - grab
-        # the jerk: caught by the neck for a beat (bounced back up toward the paw), then slipping out of the loop
-        # and dropping out of the bottom of the frame, wings flung up
-        jerk = -26 * math.sin(min(tf / .25, 1) * math.pi) * (tf < .25)
+        # the jerk: caught short for a beat (bounced up toward the paw), then out of the loops and down
+        end = paw
+        hang = 150 + 40
+        jerk = -30 * math.sin(min(tf / .25, 1) * math.pi) * (tf < .25)
         drop = max(tf - .25, 0)
-        nk = neck_g + np.array([-25 * tf, jerk + 160 * drop + 900 * drop * drop])
-        rl = .9 + .35 * math.sin(grab * 3.1) + 2.6 * drop
-        reach_amt = 0.0
-    yaw = math.pi - .3
+        nk = paw + np.array([-48 - 25 * tf, hang + jerk + 160 * drop + 900 * drop * drop])
+        rl = -.1 + 2.6 * drop
+        reach = None
+    yaw = math.pi - .6
     # place the body so that its neck lands on nk
     V0 = G.view_at(np.array(P['body']), 0.0, 0.0, k, yaw=yaw, tilt=.06, roll=rl)
     nb = V0.p(np.array(P['body']) + np.array([12.0, 18.0, 0.0]))
@@ -576,7 +596,7 @@ def act_s13(f, M):
     perf = Perf(V, P, gx=bx, gy=ground, air=ground - by)
     perf.points['neck'] = nk
     if world.scarf_holder('s13', f) == 'gull_loose':
-        perf.scarf = ('loose', scarf_wind('s13'), t_, (paw[0], paw[1], reach_amt), .5, M.get('scale'))
+        perf.scarf = ('loose', scarf_wind('s13'), t_, reach, .5, M.get('scale'))
     return perf
 
 
