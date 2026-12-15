@@ -19,6 +19,9 @@ _CAM = LR.camera(CK)
 DRUM = (1.90, .42, .20, .62)                    # the red drum (lamproom.PROPS): x, y, radius, top
 _A = math.radians(-140)
 OTTER_AT = np.array([.37 * math.cos(_A), .37 * math.sin(_A), LR.LEDGE[1]])     # standing on the service ring
+# the room's light (s7's colour script is #5b4752) and how the lens glass sits in it (see Shot.glass)
+ROOM_AMB, ROOM_MOON = .88, .66
+GLASS_ROOM, GLASS_GAIN = .45, .75
 DRUM_AZ = math.atan2(DRUM[1], DRUM[0])          # the drum's bearing from the flame
 EYE_AZ = math.atan2(_CAM.eye[1], _CAM.eye[0])   # the camera's bearing from the flame
 
@@ -107,11 +110,10 @@ class Shot:
         R = self.room
         fl = flicker(f)
         rot = world.lens_angle(KEY, f)
-        Lt = R.light(lamp=fl, rot=rot, amb=1.0, moon=.75, moon_col='#8090d0', beams=.55)
+        Lt = R.light(lamp=fl, rot=rot, amb=ROOM_AMB, moon=ROOM_MOON, moon_col='#8090d0', beams=.55)
         img = R.render(Lt) * self.brush        # the room painted again in gouache: the brushwork stays, the light moves
         self.shadow(img, f, fl)
-        # facing us, the bull's-eye blazes (the same smooth bump as the air round it)
-        R.lamp.draw(img, f, rot=rot, lit=.95 * fl, flame=1.0, glow=fl, bloom=.6 * self.facing(f))
+        self.glass(img, f, fl, rot)
         img = self.air(img, f, fl)
         for who in self.M['order']:
             img = self.act(img, who, f)
@@ -157,6 +159,27 @@ class Shot:
         m = cv2.GaussianBlur(m, (0, 0), 4)
         k = np.clip(m * .6, 0, .6)[..., None]
         img *= 1 - k * (1 - rgb('#3a2a48'))
+
+    def glass(self, img, f, fl, rot):
+        """The lens, painted as in s19 so the two read as one lit lens.  The same Lamp.draw as s19; but this room is
+        lit about twice as bright, so the glass (which mixes in the room behind it) would read as a dull grey drum.
+        The room seen through the glass is held to s19's level, and the lamp light the glass holds is raised round
+        the flame's height, so the lit lens stands out from its room about as much as it does in s19."""
+        L = self.room.lamp
+        if L.box is None:
+            return
+        x0, y0, x1, y1 = L.box
+        m = L.mask[..., None]
+        sub = img[y0:y1, x0:x1]
+        sub *= 1 - m * (1 - GLASS_ROOM)
+        # facing us, the bull's-eye blazes (the same smooth bump as the air round it)
+        L.draw(img, f, rot=rot, lit=.95 * fl, flame=1.0, glow=fl, bloom=.6 * self.facing(f))
+        v = L.z - LR.FLAME[2]
+        g = np.exp(-(v / .20) ** 2) * (.4 + .6 * L.facing) * (GLASS_GAIN * fl)
+        # (not on what is already bright: the flame keeps its shape, as in s19)
+        lm = sub @ np.array([.2126, .7152, .0722], f32)
+        g = g * L.mask * (1 - np.clip((lm - .5) / .4, 0, 1))
+        sub *= 1 + g[..., None] * rgb('#ffd29a')
 
     def air(self, img, f, fl):
         """warm light hanging in the air round the glass; when a beam faces the drum the air on its way glows"""
