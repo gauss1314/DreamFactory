@@ -833,6 +833,21 @@ def draw_eye(cel, V, geo, P, env, s, k, zbuf, lw):
     outline = E(np.cos(ph), np.sin(ph))
     area = abs(np.sum(outline[:, 0] * np.roll(outline[:, 1], 1) - outline[:, 1] * np.roll(outline[:, 0], 1))) / 2
     if area < 12: return None
+    vis = None
+    if P.get('eye_occl') and zbuf is not None:
+        # optional: the far eye of a raised three-quarter head goes partly behind the muzzle.  A point of the eye
+        # shows where it is not behind the head's own depth there (the tangent plane sits just outside the skull)
+        zb, zox, zoy = zbuf
+
+        def vis(u, v):
+            q = V.p(c[None] + np.outer(np.atleast_1d(u) * a, t1) + np.outer(np.atleast_1d(v) * b, t2))
+            xi = np.clip((q[:, 0] - zox).astype(int), 0, zb.shape[1] - 1)
+            yi = np.clip((q[:, 1] - zoy).astype(int), 0, zb.shape[0] - 1)
+            return q[:, 2] >= zb[yi, xi] - 1.4 * k
+        vo = vis(np.cos(ph), np.sin(ph))
+        if vo.mean() < .3 or not vis(0.0, 0.0)[0] and vo.mean() < .6: return None
+        if not vo.all():
+            outline = outline[vo]
     zc = V.p(c)[2]
     bl, sq = P['blink'], P['squint']
     lx, ly = P['look']
@@ -893,9 +908,15 @@ def draw_eye(cel, V, geo, P, env, s, k, zbuf, lw):
             # a heavy upper lid line with a flick at the outer corner, a light lower line
             tt_ = np.linspace(.05, np.pi - .1, 22)
             topl = np.vstack([E(np.cos(tt_) * 1.05, np.sin(tt_) * 1.05), E(-1.32, .42), E(-1.55, .62)])
-            cel.line(topl, lw * 2.5, env.line, (.12, .35), .2, seed=int(s * 7 + 50), wfun=lambda t: .45 + .9 * np.sin(np.pi * np.clip(t * 1.1, 0, 1)) ** .5)
+            if vis is not None:
+                topl = topl[np.concatenate([vis(np.cos(tt_) * 1.05, np.sin(tt_) * 1.05), vis(np.array([-1.32, -1.55]), np.array([.42, .62]))])]
+            if len(topl) > 2:
+                cel.line(topl, lw * 2.5, env.line, (.12, .35), .2, seed=int(s * 7 + 50), wfun=lambda t: .45 + .9 * np.sin(np.pi * np.clip(t * 1.1, 0, 1)) ** .5)
             bt_ = np.linspace(np.pi + .5, 2 * np.pi - .25, 12)
-            cel.line(E(np.cos(bt_) * 1.03, np.sin(bt_) * 1.03), lw * .7, env.line, (.4, .3), .2, seed=int(s * 7 + 53), alpha=.8)
+            lowl = E(np.cos(bt_) * 1.03, np.sin(bt_) * 1.03)
+            if vis is not None: lowl = lowl[vis(np.cos(bt_) * 1.03, np.sin(bt_) * 1.03)]
+            if len(lowl) > 2:
+                cel.line(lowl, lw * .7, env.line, (.4, .3), .2, seed=int(s * 7 + 53), alpha=.8)
         if sq > .02:
             uu2 = uu * .95
             cel.line(E(uu2, low + .35 * (1 - uu2 ** 2) * sq), lw * 1.0, env.line, (.3, .3), .2, seed=int(s * 7 + 51))

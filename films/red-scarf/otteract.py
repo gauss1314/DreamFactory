@@ -1061,15 +1061,18 @@ def act_s15(f, M):
     P['whisk'] = 1.0
     P['wph'] = f * .09                                # the whiskers stir in the wind, on ones
     P['zo'] = dict(armL=6.0, armR=6.0)               # the paws close over the wad, in front of it
+    P['eye_occl'] = 1.0                               # the far eye goes behind the muzzle as the head lifts (review 2)
     P = finish(P, 's15', f)
     V = O.View(x, G, k, yaw=yaw, tilt=.05)
     # the scarf: crushed between the paws, one end hanging out and stirring
     a_ = paw_tip(V, P, 'L', -1.0); b_ = paw_tip(V, P, 'R', -1.0)
     mid = .5 * (a_ + b_) + np.array([0, 1.5 * k])
     span = max(abs(b_[0] - a_[0]), 8 * k)
-    fn1 = SC.bunch_fn(mid, .62 * span + 3 * k, 6.5 * k, env, seed=15, rot=-.15)
-    fn2, tail = scarf_held_fn(b_ + [-2 * k, 3 * k], (-.2, 1.0), 's15', f, M, env, seed=151, droop=.85, flutter=.25, length=.38,
-                              twist=lambda u: .3 + .2 * u)
+    # a soft crumpled bunch, not a roll: rounder, lumpy, creases every way (review 2)
+    fn1 = SC.bunch_fn(mid + np.array([0, -1.0 * k]), .50 * span + 4 * k, 8.5 * k, env, seed=15, rot=.35, folds=6, crumple=1.0)
+    # one end hangs out of the fist and stirs in the wind, short enough that its fringe is in the picture
+    fn2, tail = scarf_held_fn(b_ + [-2 * k, 3 * k], (-1.0, .15), 's15', f, M, env, seed=151, droop=.28, flutter=.45, length=.09,
+                              twist=lambda u: .3 + .3 * u)
     extra = [('front', fn2), ('front', fn1)]
     return Perf(x, G, k, yaw, P, tilt=.05, props=extra, points=dict(paw=b_), env=env,
                 parts=('torso', 'head', 'scarf', 'armL', 'armR'))

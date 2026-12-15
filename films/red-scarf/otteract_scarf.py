@@ -207,7 +207,7 @@ def band_fn(P, w, env, seed=0, twist=None, fringe=(True, True), lw=None, alpha=1
     return fn
 
 
-def bunch_fn(c, rx, ry, env, seed=0, rot=0.0, lw=None, folds=4):
+def bunch_fn(c, rx, ry, env, seed=0, rot=0.0, lw=None, folds=4, crumple=0.0):
     """the scarf crushed into a soft wad (clutched in both paws): a lumpy rounded silhouette, a few folds shown as
     shadowed creases with knit ribs following them, and the warm pencil outline.  c: centre (screen px);
     rx, ry: half sizes; rot: tilt (rad).  -> fn(cel)"""
@@ -217,6 +217,11 @@ def bunch_fn(c, rx, ry, env, seed=0, rot=0.0, lw=None, folds=4):
     Rm = np.array([[ca, -sa], [sa, ca]])
     th = np.linspace(0, 2 * math.pi, 9, endpoint=False) + r.uniform(0, .5)
     rad = 1 + r.uniform(-.10, .12, len(th))
+    if crumple > 0:
+        # crushed in a fist: a lumpier outline (more lobes, some pushed out between the fingers)
+        r2 = np.random.default_rng(seed + 991)
+        th = np.linspace(0, 2 * math.pi, 15, endpoint=False) + r2.uniform(0, .4)
+        rad = 1 + crumple * (r2.uniform(-.14, .16, len(th)) + .22 * (r2.random(len(th)) < .3))
     ring = np.c_[np.cos(th) * rx * rad, np.sin(th) * ry * rad] @ Rm.T + c
     lit, shd, rimc = env.colors('scarf')
     back = shd * .86
@@ -230,6 +235,14 @@ def bunch_fn(c, rx, ry, env, seed=0, rot=0.0, lw=None, folds=4):
         bow = r.uniform(.12, .28) * (1 if i % 2 else -1)
         xs = np.linspace(-.92, .92, 7)
         q = np.c_[xs * rx * math.sqrt(max(0.05, 1 - y0 * y0)), (y0 + bow * (1 - xs ** 2)) * ry] @ Rm.T + c
+        if crumple > 0:
+            # creases run every which way, from the rim in toward the knot of the fist
+            a0 = 2 * math.pi * (i + .5) / folds + r.uniform(-.4, .4)
+            ln = r.uniform(.45, .8)
+            ss = np.linspace(.92, .92 - ln, 7)
+            bend = r.uniform(-.5, .5)
+            ang = a0 + bend * (1 - ss)
+            q = np.c_[np.cos(ang) * ss * rx, np.sin(ang) * ss * ry] @ Rm.T + c
         F.append(q)
     Ld = env.L2
 
@@ -245,9 +258,10 @@ def bunch_fn(c, rx, ry, env, seed=0, rot=0.0, lw=None, folds=4):
             # the tuck under each fold: a shadow crescent below the crease
             nrm = np.array([-(qq[-1] - qq[0])[1], (qq[-1] - qq[0])[0]]); nrm /= np.hypot(*nrm) + 1e-9
             if nrm @ (Rm @ [0, 1]) < 0: nrm = -nrm
-            tuck = np.vstack([qq, (qq + nrm * ry * .16)[::-1]])
-            cel.fill(tuck, back if i % 2 else shd, .8)
-            cel.line(qq, max(.8, lw * .7), line, (.25, .3), .25, seed=seed * 7 + i, alpha=.85)
+            tw_ = .16 if crumple <= 0 else .22 * (1 - np.abs(np.linspace(-1, 1, len(qq))) ** 2)[:, None]
+            tuck = np.vstack([qq, (qq + nrm * ry * tw_)[::-1]])
+            cel.fill(tuck, back if i % 2 else shd, .8 if crumple <= 0 else .5)
+            cel.line(qq, max(.8, lw * (.7 if crumple <= 0 else .45)), line, (.25, .3), .25, seed=seed * 7 + i, alpha=.85 if crumple <= 0 else .5)
             # knit ribs running across the fold
             for j in range(1, len(qq) - 1, max(1, len(qq) // 7)):
                 a = qq[j] - nrm * ry * .14; b = qq[j] - nrm * ry * .02
