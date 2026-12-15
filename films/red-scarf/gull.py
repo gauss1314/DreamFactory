@@ -17,6 +17,7 @@ import otter as O
 from otter import View, Ell, Cone, Sweep, Piece, render_piece, ink_piece, over_into, unit, rot, spl3
 from lp.ink import Cel, spl
 from lp.paint import rgb, mix
+import otteract_scarf as SC
 
 f32 = np.float32
 
@@ -595,135 +596,176 @@ def snow_layer(V, geo, P, env, k, lw, seed):
 
 
 # ------------------------------------------------------------------ the red scarf on the gull
-def scarf_wrap_piece(P, V, geo, t_wrap=1.0, frm=None):
-    """the scarf wound around the body like a blanket: 2.5 turns from the belly up to the neck, one end hanging.
-    t_wrap 0..1 tightens it from loose loops (just handed over) to snug.  frm: screen points of the otter's scarf ends
-    (围巾.a, 围巾.b) at the hand-over, unused for the body geometry but reported."""
-    B, Rb, bc = geo['B'], geo['Rb'], geo['bc']
-    view_dir = V.M.T @ np.array([0, 0, 1.0])
-    loose = 1 - t_wrap
-    prims, arcs = [], []
-    # wound round the standing bird like a blanket round a child: turns about the vertical, from the legs to the neck
-    th = np.linspace(0, 2 * np.pi * 1.85, 120)
-    u_ = th / th[-1]
-    hgt = 10.0 + 27.0 * u_                       # body-space height of the band (the body's own up, before pitch)
-    # egg-shaped: full round the belly, gathered in towards the neck, a little in at the legs
-    prof = np.where(u_ < .3, 1 - .9 * (.3 - u_) ** 2, 1 - .62 * (np.clip(u_ - .3, 0, None) / .7) ** 1.6)
-    bulge = 1.0 + .06 * np.sin(th * 2.3 + 1.0) + .04 * np.sin(th * 5.1)
-    ra_f, ra_r = (25.0 + 3 * loose) * prof * bulge, (19.5 + 3 * loose) * prof * bulge
-    ang = th + 2.2
-    loc_c = np.stack([np.full_like(hgt, 2.0), hgt - 28.0, np.zeros_like(hgt)], 1)      # loop centres (body-local)
-    loc = loc_c + np.stack([ra_f * np.cos(ang), 5.5 * np.sin(ang + .4), ra_r * np.sin(ang)], 1)
-    pts = bc[None] + loc @ Rb.T
-    nrm = (pts - (bc[None] + loc_c @ Rb.T))
-    vis = (nrm @ view_dir) > -1.0
+# The scarf is the otter lane's soft knitted band (otteract_scarf): its centre line is laid round the bird in body
+# space, projected, and the parts facing us are drawn as 2D bands (SC.band_fn) with the free ends hanging off them
+# as chains (SC.held) that swing with breath, wind and the bird's motion.  Width and length come from the otter's
+# standing height Hs (CONTRACT: 70 cm, 1.75 x the otter): width SC.WIDTH_REL * Hs, length SC.SCARF_REL * Hs.
+GULL_OF_OTTER = .7          # CONTRACT (世界设定表, 小海鸥): standing height 0.7 x the otter's, when the shot gives no Hs
+
+
+def _scarf_size(V, Hs):
+    if not Hs: Hs = V.k * STAND_U / GULL_OF_OTTER
+    return SC.WIDTH_REL * Hs, SC.SCARF_REL * Hs
+
+
+def _runs(vis):
     runs, cur = [], []
-    for i in range(len(pts)):
-        if vis[i]: cur.append(i)
+    for i, v in enumerate(vis):
+        if v: cur.append(i)
         elif cur: runs.append(cur); cur = []
     if cur: runs.append(cur)
-    fr_b = geo['fr_b']
-    for ru in runs:
-        if len(ru) < 3: continue
-        seg_ = pts[ru]
-        arcs.append(seg_)
-        for i in range(0, len(seg_), 2):
-            c = seg_[i]; tg = seg_[min(i + 1, len(seg_) - 1)] - seg_[max(i - 1, 0)]
-            tg = unit(tg) if np.linalg.norm(tg) > 1e-6 else np.array([1., 0, 0])
-            out_ = unit(c - bc); out_ = unit(out_ - tg * (out_ @ tg))
-            Rm = np.stack([tg, unit(np.cross(out_, tg)), out_], 1)
-            prims.append(Ell(c, (4.6, 8.2, 3.4), Rm, O.mat_scarf, fr_b))
-    # the hanging end, from the front of the lowest turn
-    # the end: from where the last turn finishes, tucked over and hanging down the front-side
-    e0 = pts[-1]
-    out_e = unit(nrm[-1])
-    ends = [[e0, e0 + out_e * 3.0 + Rb @ [3.0, -9.0, 0], e0 + out_e * 4.5 + Rb @ [4.0, -19.0 - 3 * loose, 0]]]
-    prims.append(Sweep(ends[0], [4.0, 4.2, 4.6], O.mat_scarf, fr_b, n=4))
-    pc = Piece('scarf', prims, 'scarf', k=1.6, lifts=5, kz=4.0)
-    pc.arcs, pc.ends, pc.R0 = arcs, ends, 14.0
-    return pc
+    return runs
 
 
-def scarf_loose_piece(P, V, geo, wind=(0.0, 0.0), t=0.0, reach=None, slack=0.0):
-    """the scarf hanging loosely round the neck, the two ends down the breast, lifted by the wind
-    wind: body-space push (f, u) of the ends.  reach: (screen x, y, amount) the long end streams out to (s13: the
-    otter's paw closing on it).  slack 0..1: the knot pulled loose in a hard wind, so more of the long end is
-    out and streaming (the ends lengthen out of the loop, the loop itself shrinks a little)"""
-    B, Rb, hd = geo['B'], geo['Rb'], geo['hd']
+def _arclen(p):
+    return float(np.sum(np.linalg.norm(np.diff(p, axis=0), axis=1))) if len(p) > 1 else 0.0
+
+
+def _wind3(wind):
+    """screen wind (dx, dy, strength) for SC.held; an old body-space (f, u) push is taken as a sideways screen push"""
+    if wind is None: return (0.0, 0.0, 0.0)
+    if len(wind) == 3: return tuple(float(x) for x in wind)
+    f_, u_ = wind
+    return (float(f_), -float(u_), float(min(1.0, math.hypot(f_, u_))))
+
+
+def scarf_wrap_layers(P, V, geo, env, w_wrap=1.0, t=0.0, wind=None, Hs=None, seed=0):
+    """the scarf wrapped round the hurt bird like a shawl round a child: the middle of the band across the back over
+    the shoulders, the two halves round the flanks (holding both folded wings in, the hurt left one too), crossing
+    on the breast, the two ends hanging down the front with their fringes.
+    w_wrap 0..1: the wrapping itself (s4 5.5 s on): a loose sagging loop round the bird (the otter's hand-over)
+    gathers up, tightens to the body and the ends cross and drop.  t: seconds (breath, swing).
+    -> list of ('front' | 'back', fn) layers relative to the torso, and the ends' anchors (screen px)"""
+    Rb, bc = geo['Rb'], geo['bc']
+    k = V.k
+    wpx, Lpx = _scarf_size(V, Hs)
+    view_dir = V.M.T @ np.array([0, 0, 1.0])
+    e = float(np.clip(w_wrap, 0, 1)); e = e * e * (3 - 2 * e)
+    rs = 1 + .10 * P['puff']
+    breath = 1 + .018 * math.sin(2 * math.pi * t / 1.7 + .6)
+    s = np.linspace(0, 1, 48)
+    ext = -.35 + .78 * e                         # how far each half reaches past the front (crossed when > 0)
+    y1 = 12.0 - 4.0 * s - 13.0 * s ** 3         # snug: over the shoulders, round the flanks, steeply down across the breast
+    y0 = 6.0 - 6.0 * s - 12.0 * s * s - 4.0 * np.sin(np.pi * s)   # loose: the hand-over's loop sagging low in front
+    yy = y0 * (1 - e) + y1 * e
+    grow = (1 + .38 * (1 - e)) * breath
+    c_ = np.sqrt(np.clip(1 - (np.clip(yy, -18, 18) / 19.5) ** 2, .2, 1))
+    ax = (25.5 * c_ * rs + 2.0) * grow
+    az = (17.5 * c_ * rs + 4.2) * grow
+    near = 1 if V.d(Rb @ [0, 0, 1.0])[2] > 0 else -1
+    wind3 = _wind3(wind)
+    halves = []
+    for h in (-near, near):                      # the far half first, the near one crosses over it
+        ph = np.pi - h * (np.pi + ext) * s
+        loc = np.stack([1.5 + ax * np.cos(ph), yy, az * np.sin(ph)], 1)
+        nl = np.stack([np.cos(ph) / ax, np.zeros_like(ph), np.sin(ph) / az], 1)
+        p3 = bc[None] + loc @ Rb.T
+        nrm = nl @ Rb.T
+        # the band is a little proud of the body: cut it where it is already inside the silhouette, so it goes round
+        vis = (nrm / (np.linalg.norm(nrm, axis=1, keepdims=True) + 1e-9)) @ view_dir > .2
+        halves.append((h, p3, vis))
+    used = sum(_arclen(p3) for _, p3, _ in halves) * k     # px of band laid round the bird
+    spare = max(Lpx - used, 10.0 * k)
+    out, anchors = [], []
+    for j, (h, p3, vis) in enumerate(halves):
+        p2 = V.p(p3)[:, :2]
+        # what is not laid round the bird hangs, the rest of a long end tucked into the wrap
+        Lend = min(spare * (.56 if h == near else .44), STAND_U * k * (.44 if h == near else .34))
+        # the free end: off the crossing, heading down and a little outward, a chain that hangs and swings
+        tg = p2[-1] - p2[-4]; tg = tg / (np.hypot(*tg) + 1e-9)
+        d0 = tg * .55 + np.array([0.0, 1.0])
+        hang = SC.held(p2[-1], d0, Lend, wpx, t, wind=wind3, droop=.85, flutter=.35, n=12, seed=seed * 3 + 7 + j)
+        runs = _runs(vis)
+        tw_ = lambda u, j=j: .14 * math.sin(u * 4.0 + 1.3 * j + .5) + .06
+        for ru in runs:
+            if len(ru) < 3: continue
+            if ru[-1] == len(s) - 1:
+                cl = np.vstack([p2[ru], hang[1:]])
+                fn = SC.band_fn(cl, wpx, env, seed=seed * 5 + 11 * j + 3, twist=tw_, fringe=(False, True), t=t, wind=wind3)
+            else:
+                fn = SC.band_fn(p2[ru], wpx, env, seed=seed * 5 + 11 * j + 1, twist=tw_, fringe=(False, False))
+            out.append(('front', fn))
+        if not vis[-1]:
+            # turned away from us: the end hangs on the far side of the body, seen below and past it
+            fn = SC.band_fn(hang, wpx, env, seed=seed * 5 + 11 * j + 5, fringe=(False, True), t=t, wind=wind3)
+            out.append(('back', fn))
+        anchors.append(p2[-1])
+    return out, anchors
+
+
+def scarf_loose_layers(P, V, geo, env, wind=None, t=0.0, reach=None, slack=0.0, Hs=None, seed=0):
+    """the scarf hanging loosely round the neck: twice round, knotted loosely on the breast, the two ends hanging
+    down the front and taken by the wind (world.WIND, plus the gust's strength folded in by the caller).
+    reach: (screen x, y, amount) the long end is pulled out to (s13: the otter's paw closing on it).
+    slack 0..1: the knot worked loose in a hard wind, so more of the long end is out and streaming.
+    -> list of ('front' | 'back', fn) layers relative to the torso, and the knot (screen px)"""
+    Rb, hd = geo['Rb'], geo['hd']
+    k = V.k
+    wpx, Lpx = _scarf_size(V, Hs)
     view_dir = V.M.T @ np.array([0, 0, 1.0])
     nc = geo['neck'] * .45 + (hd + Rb @ [-2.0, -10.0, 0]) * .55
     ax = unit(hd - geo['neck'])
     e1 = unit(np.cross(ax, [0, 0, 1.0])) if abs(ax[2]) < .9 else np.array([1.0, 0, 0])
     e2 = np.cross(ax, e1)
+    wind3 = _wind3(wind)
+    out = []
     th = np.linspace(-np.pi, np.pi, 61)
-    rr = 11.5
-    ring = nc[None] + np.outer(rr * np.cos(th), e1) + np.outer(rr * np.sin(th), e2) - ax[None] * (1.6 * np.maximum(np.cos(th), 0) ** 2)[:, None]
-    vis = (ring - nc) @ view_dir > -.6
-    prims, arcs = [], []
-    fr_b = geo['fr_b']
-    idx = np.where(vis)[0]
-    if len(idx):
+    used = 0.0
+    loops = []
+    for li, (dn, rr, dz) in enumerate(((-3.2, 12.6, .0), (0.0, 11.2, 1.2))):
+        c0 = nc + ax * dn
+        # the lower turn sits on the breast, the upper one round the throat; each sags a little at the front
+        ring = c0[None] + np.outer(rr * np.cos(th), e1) + np.outer(rr * np.sin(th), e2) \
+            - ax[None] * ((1.8 + 1.2 * li) * np.maximum(np.cos(th), 0) ** 2)[:, None]
+        vis = ((ring - c0) / rr) @ view_dir > -.15
+        used += 2 * np.pi * rr * k
+        loops.append((ring, vis))
+    # the knot, on the front of the lower turn, a little to the bird's right
+    kn = nc - ax * 3.2 + e1 * 12.0 + e2 * 2.0 + Rb @ [0, -2.0, 0]
+    kn_front = (unit(kn - nc) @ view_dir) > -.2
+    ks = V.p(kn)[:2]
+    for li, (ring, vis) in enumerate(loops):
+        idx = np.where(vis)[0]
+        if not len(idx): continue
         if vis[0] and vis[-1] and not vis.all():
-            j = np.where(~vis)[0]; idx = np.r_[np.arange(j[-1] + 1, len(th) - 1), np.arange(0, j[0])]
-        arc = ring[idx]; arcs.append(arc)
-        for i in range(0, len(arc), 2):
-            c = arc[i]; tg = arc[min(i + 1, len(arc) - 1)] - arc[max(i - 1, 0)]
-            tg = unit(tg) if np.linalg.norm(tg) > 1e-6 else np.array([1., 0, 0])
-            out_ = unit(c - nc)
-            Rm = np.stack([tg, unit(np.cross(out_, tg)), out_], 1)
-            prims.append(Ell(c, (3.8, 5.2, 3.0), Rm, O.mat_scarf, fr_b))
-    # the two ends from a loose knot on the breast
-    kn = nc + e1 * rr * .95 + np.array([1.5, -2.0, 0])
+            jn = np.where(~vis)[0]; idx = np.r_[np.arange(jn[-1] + 1, len(th) - 1), np.arange(0, jn[0])]
+        arc = V.p(ring[idx])[:, :2]
+        if len(arc) < 3: continue
+        out.append(('front', SC.band_fn(arc, wpx * (.86 if li else .92), env, seed=seed * 7 + 2 * li + 1,
+                                        twist=lambda u, li=li: .3 * math.sin(u * 6.0 + 2.1 * li) + .1, fringe=(False, False))))
+    spare = max(Lpx - used, 16.0 * k)
     ends = []
-    wf, wu = wind
-    for j, (dz, ln, ph) in enumerate(((3.5, 26.0 + 30.0 * slack, 0.0), (-2.5, 21.0 + 8.0 * slack, 1.7))):
-        st = math.hypot(wf, wu)
-        fl = (math.sin(t * 7.0 + ph) * .6 + math.sin(t * 11.3 + ph * 2) * .3) * st      # flutter, stronger in a stronger wind
-        hang = np.array([.15, -1.0, 0.0])
-        push = np.array([wf, wu, 0.0])
-        d1 = unit(hang + push * .6 + [0, fl * .25, 0]); d2_ = unit(hang * (1 - .5 * min(st, 1)) + push * 1.2 + [0, fl * .6, 0])
-        m1 = kn + d1 * ln * .5 + [0, 0, dz]
-        m2 = m1 + d2_ * ln * .5 + [0, 0, dz * .4]
-        e = [kn, m1, m2]
-        if slack > 0 and reach is None:
-            # a long streaming end: a travelling ripple down its length, the tip whipping
-            d3 = unit(push * 1.4 + hang * .2 + [0, fl * 1.1 + .5 * math.sin(t * 13.0 + ph), 0])
-            m3 = m2 + d3 * ln * .35 + [0, 0, dz * .2]
-            e = [kn, m1, m2, m3]
+    for j, (frac, dx_, ph) in enumerate(((.58, .35, 0.0), (.42, -.25, 1.7))):
+        Le = spare * frac
+        if j == 0: Le *= 1 + 1.1 * slack
+        d0 = np.array([dx_, 1.0])
+        flt = .45 + .6 * wind3[2]
+        pts = SC.held(ks, d0, Le, wpx, t, wind=wind3, droop=max(.25, .9 - .9 * wind3[2]), flutter=flt, n=14,
+                      seed=seed * 11 + 5 + j, lift=.6 * slack)
         if reach is not None and j == 0 and reach[2] > 0:
-            # the long end pulled out straight to a screen point (at the knot's depth), a little sag in the middle
-            ks = V.p(kn)
-            tgt = ((np.array([reach[0], reach[1], ks[2]]) - V.o) / V.k) @ V.M
+            # the long end pulled out toward the otter's paw: a shallow sag between the knot and the paw
             a_ = float(np.clip(reach[2], 0, 1))
-            mid = kn * .5 + tgt * .5 + np.array([0, -.08 * np.linalg.norm(tgt - kn), 0]) + [0, fl * 2.0, 0]
-            m1 = m1 * (1 - a_) + (kn * .5 + mid * .5) * a_
-            m2 = m2 * (1 - a_) + tgt * a_
-            e = [kn, m1, mid * a_ + m1 * (1 - a_), m2]
-        ends.append(e)
-        # a streaming end is knitted cloth pulled out flat by the wind: thinner than the hanging ends, widening a
-        # little toward the fringe where it flutters
-        rads = list(np.linspace(3.0, 4.0, len(e))) if len(e) < 4 or reach is not None else [3.0, 2.4, 2.0, 2.6]
-        prims.append(Sweep(e, rads, O.mat_scarf, fr_b, n=5))
-    prims.append(Ell(kn, (4.2, 4.0, 4.0), None, O.mat_scarf, fr_b))
-    pc = Piece('scarf', prims, 'scarf', k=1.4, lifts=4, kz=4.0)
-    pc.arcs, pc.ends, pc.R0 = arcs, ends, rr
-    return pc
+            tgt = np.array(reach[:2], float)
+            U_ = SC.slung(ks, tgt, max(Le, np.hypot(*(tgt - ks)) * 1.04), wpx, sag=.5, t=t, wind=wind3, n=len(pts), seed=5)
+            pts = pts * (1 - a_) + U_ * a_
+        ends.append(pts)
+        out.append(('front' if kn_front else 'back',
+                    SC.band_fn(pts, wpx * .95, env, seed=seed * 7 + 9 + j, fringe=(False, True), t=t, wind=wind3,
+                               twist=lambda u, j=j: .45 * math.sin(u * 5.0 + 1.9 * j + t * 3.0) + .15)))
+    # the knot itself: a small soft wad over the roots of the ends
+    out.append(('front' if kn_front else 'back', SC.bunch_fn(ks, wpx * .55, wpx * .48, env, seed=seed + 3, rot=.4, folds=2)))
+    return out, ks, ends
 
 
 # ------------------------------------------------------------------ draw
 def draw(img, view, P, env, seed=0, lw=None, scarf=None, extra=None, adult=False, clip=None, detail=None, ret_layer=False):
-    """composite the gull into img.  scarf: None | ('wrap', t_wrap) | ('loose', (wf, wu), t).
+    """composite the gull into img.  scarf: None | ('wrap', t_wrap, t, wind, Hs) | ('loose', wind, t, reach, slack, Hs)
+    (wind: world.WIND-style screen (dx, dy, strength); Hs: the otter's standing height px in the shot).
     extra: [(zkey or 'front' or 'back', fn(cel))].  Returns dict of screen points."""
     V = view; k = V.k
     if lw is None: lw = float(np.clip(1.3 + k * .3, 1.0, 3.2))
     if detail is None: detail = k > .7
     pieces, geo = build(P, V, adult)
-    if scarf is not None:
-        if scarf[0] == 'wrap':
-            pieces.append(scarf_wrap_piece(P, V, geo, scarf[1]))
-        else:
-            pieces.append(scarf_loose_piece(P, V, geo, scarf[1], scarf[2], scarf[3] if len(scarf) > 3 else None,
-                                            scarf[4] if len(scarf) > 4 else 0.0))
     for q in pieces:
         for pr in q.prims: pr.bake(V)
         q.zkey = float(np.mean([pr.zc for pr in q.prims]))
@@ -734,13 +776,20 @@ def draw(img, view, P, env, seed=0, lw=None, scarf=None, extra=None, adult=False
     byn['tail'].zkey -= 4 * k
     for nm in ('legL', 'legR'):
         if nm in byn and P['tuck'] > .3: byn[nm].zkey = byn['torso'].zkey - 1.0
-    if 'scarf' in byn:
-        byn['scarf'].zkey = byn['torso'].zkey + 1.0
-        if scarf[0] == 'loose': byn['head'].zkey = max(byn['head'].zkey, byn['scarf'].zkey + .5)
+    sc_layers, zs, out_sc = [], None, {}
+    if scarf is not None:
+        a_ = lambda i, dflt=None: scarf[i] if len(scarf) > i else dflt
+        if scarf[0] == 'wrap':
+            sc_layers, anc = scarf_wrap_layers(P, V, geo, env, scarf[1], a_(2, 0.0), a_(3), a_(4), seed)
+            out_sc = dict(scarfA=anc[0], scarfB=anc[1])
         else:
-            byn['head'].zkey = max(byn['head'].zkey, byn['scarf'].zkey + .5)
+            sc_layers, ks, _ = scarf_loose_layers(P, V, geo, env, scarf[1], a_(2, 0.0), a_(3), a_(4, 0.0), a_(5), seed)
+            out_sc = dict(knot=ks)
+        zs = byn['torso'].zkey + 1.0
+        byn['head'].zkey = max(byn['head'].zkey, zs + .5)
+        if scarf[0] == 'wrap':
             for nm in ('legL', 'legR'):
-                if nm in byn: byn[nm].zkey = byn['scarf'].zkey - .7
+                if nm in byn: byn[nm].zkey = zs - .7
     layers = [(q.zkey, 'piece', q) for q in pieces]
     wings = {}
     for s_ in 'LR':
@@ -750,8 +799,8 @@ def draw(img, view, P, env, seed=0, lw=None, scarf=None, extra=None, adult=False
         side_z = V.d(geo['Rb'] @ [0, 0, 1.0 if s_ == 'R' else -1.0])[2]
         if wg['spread'] < .35:
             z = byn['torso'].zkey + (.8 if side_z > 0 else -.8) * (10 * k if side_z > 0 else 10 * k)
-        if 'scarf' in byn and scarf[0] == 'wrap' and wg['spread'] < .35 and side_z > 0:
-            z = byn['scarf'].zkey - .5            # the wrapped scarf holds the folded wing in
+        if zs is not None and scarf[0] == 'wrap' and wg['spread'] < .35 and side_z > 0:
+            z = zs - .5                           # the wrapped scarf holds the folded wing in
         layers.append((z, 'wing', fn)); wings[s_] = wg
     mf = mouth_layer(V, geo, P, env, k, lw)
     if mf is not None: layers.append((byn['jaw'].zkey - .1, 'extra', mf))
@@ -759,6 +808,8 @@ def draw(img, view, P, env, seed=0, lw=None, scarf=None, extra=None, adult=False
     if sf is not None: layers.append((byn['torso'].zkey + 10.5 * k, 'extra', sf))
     hz = byn['head'].zkey
     layers.append((hz + .5, 'face', None))
+    for i, (where, fn) in enumerate(sc_layers):
+        layers.append(((zs + .01 * i) if where == 'front' else (byn['torso'].zkey - 1.5 + .01 * i), 'extra', fn))
     if extra:
         for zk, fn in extra:
             if zk == 'front': zk = 1e9
@@ -770,9 +821,13 @@ def draw(img, view, P, env, seed=0, lw=None, scarf=None, extra=None, adult=False
     m = 10 * k + 12
     X0 = int(min(min(b[0] for b in pts_all), wp[:, 0].min()) - m); Y0 = int(min(min(b[1] for b in pts_all), wp[:, 1].min()) - m)
     X1 = int(max(max(b[2] for b in pts_all), wp[:, 0].max()) + m); Y1 = int(max(max(b[3] for b in pts_all), wp[:, 1].max()) + m)
+    for _, fn in sc_layers:
+        bb = getattr(fn, 'bb', None)
+        if bb is None: continue
+        X0, Y0, X1, Y1 = min(X0, int(bb[0])), min(Y0, int(bb[1])), max(X1, int(bb[2]) + 1), max(Y1, int(bb[3]) + 1)
     Hh, Ww = img.shape[:2]
     X0, Y0 = max(X0, -200), max(Y0, -200); X1, Y1 = min(X1, Ww + 200), min(Y1, Hh + 200)
-    out = {}
+    out = dict(out_sc)
     if X1 <= X0 + 2 or Y1 <= Y0 + 2:
         return _points(out, V, P, geo, wings)
     buf = np.zeros((Y1 - Y0, X1 - X0, 4), f32)
@@ -786,7 +841,6 @@ def draw(img, view, P, env, seed=0, lw=None, scarf=None, extra=None, adult=False
             cel = Cel(info['w'] + 8, info['h'] + 8, ox - 4, oy - 4)
             lwp = lw * (1.0 if k > .5 else .8)
             ink_piece(cel, obj, info, env, k, seed, lwp)
-            if obj.name == 'scarf' and k > .5: O.scarf_ribs(cel, obj, V, env, k, lw)
             ln = cel.rgba()
             if clip is not None: ln *= clip(ox - 4, oy - 4, info['w'] + 8, info['h'] + 8)[..., None]
             over_into(buf, X0, Y0, rgba, ox, oy)

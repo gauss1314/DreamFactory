@@ -112,6 +112,12 @@ def wind_body(key, yaw, extra=0.0):
     return (dx * math.cos(yaw) * st, -dy * st * .3)
 
 
+def scarf_wind(key, extra=0.0):
+    """world.WIND as the screen (dx, dy, strength) the scarf bands take; extra: a gust's added strength"""
+    dx, dy, st = world.WIND.get(key, (0.0, 0.0, 0.0))
+    return (dx, dy, float(min(1.0, st + extra)))
+
+
 def otter_points(key, f, M):
     """the otter's reported points this frame ({} if the otter lane has not reported them yet)"""
     try:
@@ -263,7 +269,8 @@ def act_s4(f, M):
     P['blink'] = max(P.get('blink', 0.0), blink_at(t, [.7, 3.4, 6.6]))
     scarf = None
     if world.scarf_holder('s4', f) == 'gull':
-        scarf = ('wrap', seg(t, wrap, wrap + .6))
+        # wrapped on over 1.3 s: the loose loop of the hand-over gathers up round it, tightens, the ends cross and drop
+        scarf = ('wrap', seg(t, wrap, wrap + 1.3), t, scarf_wind('s4'), M.get('scale'))
         P['snow'] = .35
     V = G.view_at(G.feet_body(P), tx + 1.0 * sv, ty, k, yaw=yaw, tilt=.1)
     perf = Perf(V, P, scarf=scarf, gx=tx, gy=ty)
@@ -291,7 +298,7 @@ def act_s5(f, M):
     P['blink'] = blink_at(t, [1.0, 3.6])
     P['squint'] = .25 * seg(t, 4.5, 4.9)            # the warm light from the door
     V = G.view_at(np.array(P['body']), ax, ay, k, yaw=yaw, tilt=.0)
-    return Perf(V, P, scarf=('wrap', 1.0), gx=ax, gy=ay)
+    return Perf(V, P, scarf=('wrap', 1.0, t, scarf_wind('s5'), M.get('scale')), gx=ax, gy=ay)
 
 
 # ================================================================== s6: by the stove
@@ -332,7 +339,7 @@ def act_s6(f, M):
     P['gape'] = .35 * seg(t, 5.8, 5.95) * (1 - seg(t, 5.98, 6.02)) + .25 * (6.12 <= t < 6.5)
     P['blink'] = max(blink_at(t, [3.4, 8.4]), 0.0)
     V = G.view_at(G.seat_body(P), bed[0], bed[1], k, yaw=yaw, tilt=.1)
-    perf = Perf(V, P, scarf=('wrap', 1.0), gx=bed[0], gy=bed[1])
+    perf = Perf(V, P, scarf=('wrap', 1.0, t, None, M.get('scale')), gx=bed[0], gy=bed[1])
     # the fish in the beak: from the snatch until it is gone down the throat (drawn here, the otter lets go at the gulp)
     if gulp <= t < 6.55:
         q = seg(t, 6.12, 6.5)
@@ -368,7 +375,7 @@ def act_s7(f, M):
     P['look'] = (.3 * math.sin(t * 2 * math.pi / 8.0 + 1.0), .2)         # following the turning lens
     P['blink'] = max(P['blink'], blink_at(t, [3.3, 7.6]))
     V = G.view_at(G.feet_body(P), tx, ty, k, yaw=yaw, tilt=.12)
-    return Perf(V, P, scarf=('wrap', 1.0), gx=tx, gy=ty)
+    return Perf(V, P, scarf=('wrap', 1.0, t, None, M.get('scale')), gx=tx, gy=ty)
 
 
 # ================================================================== s9: practice flight, landing on the otter's head
@@ -441,7 +448,9 @@ def act_s9(f, M):
         V = G.view_at(G.feet_body(P), head_pt[0], head_pt[1], k, yaw=yaw, tilt=tilt)
         air = ground - head_pt[1]
     holder = world.scarf_holder('s9', f)
-    scarf = ('loose', (-.6 if land > t_ >= jump else 0.0, .1), t_) if holder == 'gull_loose' else None
+    # indoors: still air, except the rush of its own flight (it flies left, so the ends stream back to the right)
+    fly = seg(t_, jump, jump + .3) * (1 - seg(t_, land - .2, land + .2))
+    scarf = ('loose', (1.0, 0.0, .55 * fly), t_, None, 0.0, M.get('scale')) if holder == 'gull_loose' else None
     return Perf(V, P, scarf=scarf, gx=gx, gy=gy, air=air)
 
 
@@ -468,7 +477,7 @@ def act_s10(f, M):
     P['blink'] = blink_at(t, [.6, 5.6])
     wb = wind_body('s10', yaw)
     V = G.view_at(G.feet_body(P), x, y, k, yaw=yaw, tilt=.06)
-    return Perf(V, P, scarf=('loose', wb, t_), gx=x, gy=y)
+    return Perf(V, P, scarf=('loose', scarf_wind('s10'), t_, None, 0.0, M.get('scale')), gx=x, gy=y)
 
 
 def act_s12(f, M):
@@ -521,7 +530,7 @@ def act_s12(f, M):
     g_ = world.gust('s12', f)
     wb = wind_body('s12', yaw, 2.6 * g_)
     slack = min(1.0, max(0.0, (t_ - gst) / .4)) if t_ >= gst else 0.0
-    return Perf(V, P, scarf=('loose', wb, t_, None, slack), gx=gx, gy=gy, air=air)
+    return Perf(V, P, scarf=('loose', scarf_wind('s12', .9 * g_), t_, None, slack, M.get('scale')), gx=gx, gy=gy, air=air)
 
 
 def _smooth01(u):
@@ -567,7 +576,7 @@ def act_s13(f, M):
     perf = Perf(V, P, gx=bx, gy=ground, air=ground - by)
     perf.points['neck'] = nk
     if world.scarf_holder('s13', f) == 'gull_loose':
-        perf.scarf = ('loose', (-.2, 1.4 + .3 * math.sin(t_ * 9)), t_, (paw[0], paw[1], reach_amt))
+        perf.scarf = ('loose', scarf_wind('s13'), t_, (paw[0], paw[1], reach_amt), .5, M.get('scale'))
     return perf
 
 
