@@ -21,30 +21,36 @@ import snow
 import world
 
 KEY = 's5'
-EYE = (0., 0., .30)
-FOCAL, CX, CY = 1900., 1318., 732.
+# low: the eye just above the plinth (an otter's head height), looking level at the front wall, so the treads of the
+# steps show as they climb from the lower right to the door at the upper left
+EYE = (0., 0., .50)
+LOOK = (0., 100.)                                                 # level and square to the wall
+FOCAL, CX, CY = 1650., 1150., 540.
 # the cottage (set metres)
 WALL_Y = 2.75                                                     # the front wall's face
-X_L, X_R = -2.7, .55                                              # the front wall's ends (the left one out of frame)
+X_L, X_R = -3.0, .95                                              # the front wall's ends (X_R: the outer face of the right side wall)
+CORNER_R = .35                                                    # the right corner is rounded (old harled stone): its radius
 DOOR_W, DOOR_H = .85, 1.85
 SILL = .45                                                        # the plinth's top = the door sill
 HINGE = np.array([-1.25, WALL_Y, 0.])
 LATCH = HINGE + (DOOR_W, 0, 0)
 WALL_H = 2.6
 WIN = (-2.15, -1.55, SILL + .75, SILL + 1.55)                     # the warm window, left of the door (x0, x1, z0, z1)
-# the plinth before the door and the steps down to the right
-PL_X, PL_Y = (-1.50, -.15), (2.35, WALL_Y)
-STEP_T, STEP_R = .28, .11                                         # tread, riser
+# the plinth before the door and the steps down to the right, all as deep as the plinth
+PL_X, PL_Y = (-1.50, -.15), (2.05, WALL_Y)
+STEP_T, STEP_R = .30, .11                                         # tread, riser
 N_STEPS = 3
-WALK_Y = 2.60                                                     # the otter's path, this far from the lens
+WALK_Y = 2.40                                                     # the otter's path, this far from the lens
+NOSE_IN = .08                                                     # the foot lands this far behind a tread's front edge
 TOWER = (-5.5, 10.0, 0.0)                                         # the tower behind the cottage (for the beams)
-SHOULDER_DX = -.08                                                # otteract's shoulder, left of its centre, in otter heights
+SHOULDER_DX = -.16                                                # otteract's shoulder at `door`, left of its centre, in otter heights
+                                                                  # (measured: it leans into the push from 0.25 s before)
 DOOR_OPEN = 1.15                                                  # how far the door swings in by the end (radians)
 
 
 def _cam():
     E = np.array(EYE, float)
-    return Camera3D(E, E + (0, 100, 0), focal=FOCAL, cx=CX, cy=CY)
+    return Camera3D(E, np.array([LOOK[0], LOOK[1], EYE[2]]), focal=FOCAL, cx=CX, cy=CY)
 
 
 def _px(P):
@@ -58,19 +64,28 @@ def step_top(k):
 
 
 def _marks():
+    """the marks, all from the set: `steps` (CONTRACT) runs from the snow at the foot of the flight up to the plinth
+    before the door, one point per tread on its front edge (the nosing, toward the climber) midway across the
+    tread and NOSE_IN behind the edge, where a foot lands; `step_back` the same treads' back edges (screen px) so a
+    foot can be put anywhere on a tread; `door_edge` the latch edge of the shut door at an otter's shoulder height;
+    `door` where otteract stops so that its shoulder meets that edge"""
     cam = _cam()
     s = float(cam.scale(np.array([0, WALK_Y, 0])))
-    feet = [(PL_X[1] + N_STEPS * STEP_T + .22, 0.)]
+    xe = PL_X[1] + N_STEPS * STEP_T
+    feet, backs = [(xe + .30, 0.)], [(xe + .30, 0.)]
     for k in reversed(range(N_STEPS)):
         x0, x1, z = step_top(k)
-        feet.append(((x0 + x1) / 2, z))
-    feet.append((PL_X[1] - .18, SILL))
-    st = [tuple(round(float(v), 1) for v in cam.project(np.array([x, WALK_Y, z]))[0]) for (x, z) in feet]
-    door = cam.project(LATCH + (0, 0, SILL + .25))[0]
-    door = door - (.22 * .40 * s + SHOULDER_DX * .40 * s, 0)     # where otteract stops: its shoulder then meets the latch edge
+        feet.append((x1 - NOSE_IN, z)); backs.append((x0 + .02, z))
+    feet.append((PL_X[1] - NOSE_IN, SILL)); backs.append((PL_X[1] - .30, SILL))
+    rnd = lambda q: (round(float(q[0]), 1), round(float(q[1]), 1))
+    st = [rnd(cam.project(np.array([x, WALK_Y, z]))[0]) for (x, z) in feet]
+    sb = [rnd(cam.project(np.array([x, WALK_Y, z]))[0]) for (x, z) in backs]
+    edge = cam.project(LATCH + (0, 0, SILL + .25))[0]
+    so = float(cam.scale(LATCH)) * .40
+    door = edge - (.22 * so + SHOULDER_DX * so, 0)                # where otteract stops: its shoulder then meets the latch edge
     gnd = cam.project(np.array([0, WALK_Y, 0]))[0][1]
     return dict(ground=round(float(gnd), 1), x0=st[-1][0], x1=st[0][0], scale=round(.40 * s, 1), gull_scale=round(.28 * s, 1),
-                steps=st, door=(round(float(door[0]), 1), round(float(door[1]), 1)),
+                steps=st, step_back=sb, door=rnd(door), door_edge=rnd(edge),
                 light=dict(dir=(-.55, -.35), color='#ffc46b', amt=.8),          # the lantern on its left wrist, low, ahead
                 fill=dict(dir=(-.5, -.85), color='#8a86c0', amt=.35),           # the dusk sky
                 wind=world.WIND[KEY], horizon=CY, order=('otter',))
@@ -139,9 +154,28 @@ def paint_cottage(cam, seed=50):
     o = np.array([X_L, WALL_Y, 0.])
     door_hole = (HINGE[0] - .16 - X_L, LATCH[0] + .16 - X_L, SILL, 9.)
     win_hole = (WIN[0] - X_L, WIN[1] - X_L, WIN[2] - .02, WIN[3] + .02)
-    _stones(F, o, ex, up, 0, X_R - X_L, 0, WALL_H, [door_hole, win_hole], ['#3c3d70', '#44467a', '#4c4e84', '#56588e', '#5e6094'], r, mortar='#2a2a54', tone=2.0)
-    # big quoins at the wall's right end and either side of the door
-    for (u0, w0, w1) in ((X_R - X_L - .26, .26, .18), (door_hole[0], .16, .11), (door_hole[1] - .16, .16, .11)):
+    wpal = ['#3c3d70', '#44467a', '#4c4e84', '#56588e', '#5e6094']
+    _stones(F, o, ex, up, 0, X_R - CORNER_R - X_L, 0, WALL_H, [door_hole, win_hole], wpal, r, mortar='#2a2a54', tone=2.0)
+    # the right corner turns away from us, rounded: a few narrow upright facets round a quarter circle, each coursed
+    # like the wall, as far round as we can see (the last ones face away); `turn` darkens them as they turn from
+    # the dusk sky in front of the wall
+    facets = []
+    C = np.array([X_R - CORNER_R, WALL_Y + CORNER_R, 0.])
+    nf = 8
+    for i in range(nf):
+        p0, p1 = (i / nf) * math.pi / 2, ((i + 1) / nf) * math.pi / 2
+        A0 = C + CORNER_R * np.array([math.sin(p0), -math.cos(p0), 0.])
+        A1 = C + CORNER_R * np.array([math.sin(p1), -math.cos(p1), 0.])
+        pm = (p0 + p1) / 2
+        n_ = np.array([math.sin(pm), -math.cos(pm), 0.])
+        if n_ @ (np.array(EYE) - (A0 + A1) / 2) <= 0:
+            break
+        e = A1 - A0; L_ = float(np.linalg.norm(e))
+        n0 = F.n
+        _stones(F, A0, e / L_, up, 0, L_ + .004, 0, WALL_H, [], wpal, np.random.default_rng(seed + 30 + i), row=(.16, .27), wid=(.9, 1.), mortar='#2a2a54', tone=2.0 - .2 * i)
+        facets.append((n0, F.n, math.sin(pm) ** 1.3))
+    # big quoins either side of the door
+    for (u0, w0, w1) in ((door_hole[0], .16, .11), (door_hole[1] - .16, .16, .11)):
         v = 0. if u0 > door_hole[1] else SILL
         alt = 0
         while v < WALL_H:
@@ -166,21 +200,19 @@ def paint_cottage(cam, seed=50):
     # the doorway's reveal on the hinge side (the wall's thickness; we see it once the door swings away)
     rv = HINGE + up * SILL
     F.add([rv, rv + (0, .30, 0), rv + (0, .30, 0) + up * DOOR_H, rv + up * DOOR_H], rgb('#26244a'))
-    # the plinth before the door: its front face (toward us) and its end (toward the steps), coursed stone
-    x0, x1 = PL_X; y0 = PL_Y[0]
-    _stones(F, np.array([x0, y0, 0.]), np.array([1., 0, 0]), up, 0, x1 - x0, 0, SILL, [], shore.ROCK['rock'][2:7], r, row=(.13, .17), wid=(.25, .45), mortar='#1c1a3a', tone=1.7)
-    # the steps: each a block, its face toward us and the riser end where we can see it (left of the lens)
+    # the plinth before the door and the steps: blocks of coursed stone as deep as the plinth.  Each shows its face
+    # toward us, its end toward the climber (the riser) where the eye is right of it, and its tread from above
+    y0 = PL_Y[0]
+    def block(xa, xb, z, row, wid, tone):
+        _stones(F, np.array([xa, y0, 0.]), ex, up, 0, xb - xa + .002, 0, z, [], shore.ROCK['rock'][2:7], r, row=row, wid=wid, mortar='#1c1a3a', tone=tone)
+        if EYE[0] > xb:
+            _stones(F, np.array([xb, y0, 0.]), np.array([0, 1., 0]), up, 0, PL_Y[1] - y0, 0, z, [], shore.ROCK['rock'][2:7], r, row=row, wid=wid, mortar='#1c1a3a', tone=tone + .6)
+        if z < EYE[2] - .005:
+            F.add([(xa, y0, z), (xb, y0, z), (xb, PL_Y[1], z), (xa, PL_Y[1], z)], rgb(snow.PAL[2]))
+    block(PL_X[0], PL_X[1], SILL, (.13, .17), (.25, .45), 1.7)
     for k in range(N_STEPS):
         a, b, z = step_top(k)
-        _stones(F, np.array([a, y0, 0.]), np.array([1., 0, 0]), up, 0, b - a + .002, 0, z, [], shore.ROCK['rock'][2:7], r, row=(.10, .13), wid=(.18, .32), mortar='#1c1a3a', tone=2.0 + .3 * k)
-        if a < -.02:
-            o = np.array([a, y0, z - STEP_R])
-            F.add([o, o + (0, PL_Y[1] - y0, 0), o + (0, PL_Y[1] - y0, STEP_R), o + (0, 0, STEP_R)], rgb('#2c2a4e'))
-    # the treads seen from above (only the lower ones are below the eye)
-    for k in range(N_STEPS):
-        a, b, z = step_top(k)
-        if z < EYE[2] - .01:
-            F.add([(a, y0, z), (b, y0, z), (b, PL_Y[1], z), (a, PL_Y[1], z)], rgb(snow.PAL[2]))
+        block(a, b, z, (.10, .13), (.18, .32), 2.0 + .3 * k)
     lab = F.lab
     # the walls are limewashed over the stone, worn: the wash is painted as plaster (broad strokes, no joints), the
     # coursed stone shows only where it has flaked off -- small patches, more of them low down where snow and spray
@@ -191,6 +223,12 @@ def paint_cottage(cam, seed=50):
     wall = (F.lab > 0) & (F.lab < gl)                    # stone faces only: not the glass, bars or sill
     q1, q2 = np.quantile(nz[wall], [.03, .11])            # a few patches up high, more toward the snow
     thr = q1 + (q2 - q1) * low
+    # the wash wears off the corner's arris first: the coursed stones show round the turn
+    cm = np.zeros((H, W), f32)
+    for (l0, l1, v) in facets:
+        cm[(lab >= l0) & (lab < l1)] = 1.
+    cm = cv2.GaussianBlur(cm, (0, 0), 18) * wall * low                  # (low down, where the weather gets at it)
+    thr = thr + (np.quantile(nz[wall], .20) - thr) * np.clip(cm * 1.0, 0, 1) * (.6 + .4 * fbm(H, W, (60, 20), (1, .5), seed + 11))
     wash = smooth_(thr - .035, thr + .035, nz)
     stone = repaint(F.col, (9, 4.5, 2.2), seed=seed + 1, lab=lab, thr=(0, .006, .01), aspect=2.6, jit=(.008, .02, .025), op=.9, dry=.3, curve=.3)
     # the plaster: white limewash late in the dusk, in shade, takes the snow's shade tones (toward #55588e): a touch
@@ -207,6 +245,10 @@ def paint_cottage(cam, seed=50):
     rim = np.clip(np.roll(np.roll(wash, 3, 0), 2, 1) - wash, 0, 1) * wall
     g = g * (1 - .25 * cv2.GaussianBlur(rim, (0, 0), 1.2))[..., None]
     g = mottle(g, .02, seed + 2, .004, scales=(40, 14, 5))
+    turn = np.zeros((H, W), f32)
+    for (l0, l1, v) in facets:
+        turn[(lab >= l0) & (lab < l1)] = v
+    g = g * (1 - .55 * cv2.GaussianBlur(turn, (0, 0), 6))[..., None]
     A = cv2.GaussianBlur(F.a, (0, 0), .6)
     # the doorway: where the door and the warm room are seen (drawn each frame)
     dm = np.zeros((H, W), np.uint8)
@@ -249,15 +291,36 @@ def paint_snow(cam, img, A, seed=60):
     img = snow.cushion(img, edge(X_R - .15, X_R + 1.8, WALL_Y + .2, 0.), .22 * s, seed + 7, droop=.3, hump=.8, ends=.15, feather=36, dusk=DUSK)
     img = snow.cushion(img, edge(PL_X[1] + N_STEPS * STEP_T - .05, X_R + .4, WALL_Y - .03, 0.), .15 * s, seed + 8, droop=.3, hump=.7, ends=.1, feather=36, dusk=DUSK)
     # the plinth, then the treads from the top down (each lower one in front of the one above)
-    img = snow.cushion(img, edge(PL_X[0] - .02, PL_X[1] + .02, y0 - .015, SILL), .075 * s, seed + 2, droop=.4, hump=.5, ends=.06, dusk=DUSK)
+    # each tread under its snow, seen from just above: lit along its front, going blue toward the wall, a soft
+    # shadow where it meets the wall and where it meets the riser of the step above
+    pal = [rgb(c) for c in snow.PAL]
+    yy, xx = np.mgrid[0:H, 0:W].astype(f32)
+    treads = [(PL_X[0], PL_X[1], SILL)] + [step_top(k) for k in range(N_STEPS)]
+    tb = np.zeros((H, W, 3), f32); tm = np.zeros((H, W), f32)
+    for (a, b, z) in treads:
+        q, _ = cam.project(np.array([(a, y0, z), (b, y0, z), (b, WALL_Y, z), (a, WALL_Y, z)]))
+        m = np.zeros((H, W), np.uint8)
+        cv2.fillPoly(m, [np.round(q * 8).astype(np.int32)], 255, cv2.LINE_AA, 3)
+        m = m.astype(f32) / 255
+        yf, yb = (q[0, 1] + q[1, 1]) / 2, (q[2, 1] + q[3, 1]) / 2
+        u = np.clip((yf - yy) / max(yf - yb, 1.), 0, 1)                 # 0 at the front edge, 1 at the wall
+        c = pal[4] + (u ** .8)[..., None] * (pal[2] - pal[4])
+        sh = smooth_(.70, 1., u) * .18 + np.clip(1 - (xx - q[0, 0]) / (.08 * s), 0, 1) * .18 * (z < SILL - .01)
+        c = c * (1 - sh)[..., None]
+        tb = tb * (1 - m[..., None]) + c * m[..., None]
+        tm = np.maximum(tm, m)
+    # the snow on them is soft and uneven: brushed along the treads, a few lumps and hollows
+    tb = tb * (1 + .04 * (fbm(H, W, (26, 9), (1, .5), seed + 12) - .5))[..., None]
+    tb = repaint(tb.astype(f32), (7, 3.5, 1.8), seed=seed + 13, angle=np.zeros((H, W), f32), mask=tm, thr=(0, .006, .01), aspect=3.2, op=.9, dry=.25, curve=.2)
+    img = img * (1 - tm[..., None]) + tb * tm[..., None]
+    img = snow.cushion(img, edge(PL_X[0] - .02, PL_X[1] + .02, y0 - .015, SILL), .040 * s, seed + 2, droop=.35, hump=.35, ends=.06, dusk=DUSK)
     for k in range(N_STEPS):
         a, b, z = step_top(k)
-        img = snow.cushion(img, edge(a - .01, b + .02, y0 - .015, z), .065 * s, seed + 3 + k, droop=.45, hump=.45, lit=.8, ends=.12, dusk=DUSK)
+        img = snow.cushion(img, edge(a + .01, b + .015, y0 - .012, z), .030 * s, seed + 3 + k, droop=.40, hump=.30, lit=.9, ends=.10, dusk=DUSK)
     # the ground's own snow heaped at the bottom step's foot
     img = snow.cushion(img, edge(PL_X[0] - .4, PL_X[1] + N_STEPS * STEP_T + .45, y0 - .06, 0.), .07 * s, seed + 9, droop=.5, hump=.9, lit=.9, ends=.2, feather=40, dusk=DUSK)
     # snow caught on a few stones' ledges: short flat flicks
     cv = Canvas(img=img, h=H, w=W)
-    pal = [rgb(c) for c in snow.PAL]
     ys_, xs_ = np.nonzero(A[::9, ::9] > .9)
     m = len(xs_)
     if m:
@@ -322,10 +385,79 @@ def paint_door(seed=80):
     return np.dstack([g, np.ones((th, tw), f32)])
 
 
+# the light inside, spread over the room (the stove, the lamp, the walls they light): a few points, each weighted
+ROOM_LIGHTS = [(np.array([HINGE[0] + .25, WALL_Y + .7, 2.2]), .40), (np.array([LATCH[0] - .05, WALL_Y + .6, 2.15]), .35),
+               (np.array([LATCH[0] + .55, WALL_Y + .8, 2.2]), .30)]
+
+
+class DoorSpill:
+    """the open doorway's light on the set: rays from the room's light through the clear part of the doorway (the
+    door swung in by th shades the rest) onto the plinth before the door, the treads and the snow in front -- a
+    wedge that widens as the door opens, fading with distance, cut off under the plinth's and the steps' edges.
+    The faces turned away from the door (the plinth's and steps' fronts, the wall) get none."""
+
+    def __init__(self, cam):
+        pts = []
+        def surf(x0, x1, y0_, y1_, z, nx, ny):
+            X, Y = np.meshgrid(np.linspace(x0, x1, nx), np.linspace(y0_, y1_, ny))
+            pts.append(np.c_[X.ravel(), Y.ravel(), np.full(X.size, z)])
+        surf(PL_X[0], PL_X[1], PL_Y[0], WALL_Y, SILL, 140, 30)
+        for k in range(N_STEPS):
+            a, b, z = step_top(k)
+            surf(a, b, PL_Y[0], WALL_Y, z, 40, 40)
+        surf(-3.2, 2.6, .9, PL_Y[0], 0., 600, 120)
+        surf(PL_X[1] + N_STEPS * STEP_T, 2.6, PL_Y[0], WALL_Y, 0., 240, 40)
+        P = np.vstack(pts)
+        q, z = cam.project(P)
+        ok = (z > .1) & (q[:, 0] >= 0) & (q[:, 0] < W - 1) & (q[:, 1] >= 0) & (q[:, 1] < H - 1)
+        self.P, self.xi, self.yi = P[ok], q[ok, 0].astype(int), q[ok, 1].astype(int)
+        cnt = np.zeros((H, W), f32)
+        np.add.at(cnt, (self.yi, self.xi), 1.)
+        self.cnt = cv2.GaussianBlur(cnt, (0, 0), 9)
+        self.cover = smooth_(.002, .02, self.cnt)
+        # the ray from each light to each point: where it crosses the doorway's plane, and its height over the
+        # plinth's / steps' front edge (it must clear them to reach the snow in front)
+        P = self.P
+        self.rays = []
+        for (R, wt) in ROOM_LIGHTS:
+            t = (WALL_Y - R[1]) / (P[:, 1] - R[1])
+            xh, zh = R[0] + t * (P[:, 0] - R[0]), R[2] + t * (P[:, 2] - R[2])
+            t2 = (PL_Y[0] - R[1]) / np.minimum(P[:, 1] - R[1], -1e-3)
+            x2, z2 = R[0] + t2 * (P[:, 0] - R[0]), R[2] + t2 * (P[:, 2] - R[2])
+            top = np.where((x2 >= PL_X[0]) & (x2 <= PL_X[1]), SILL, 0.)
+            for k in range(N_STEPS):
+                a, b, zk = step_top(k)
+                top = np.where((x2 > a) & (x2 <= b), zk, top)
+            front = P[:, 1] < PL_Y[0] - .005
+            clear = np.where(front, smooth_(-.02, .03, z2 - top), 1.)
+            vert = smooth_(SILL - .03, SILL + .02, zh) * smooth_(SILL + DOOR_H + .02, SILL + DOOR_H - .05, zh)
+            self.rays.append((R, wt, xh, clear * vert))
+        d = np.linalg.norm(P - np.array([(HINGE[0] + LATCH[0]) / 2, WALL_Y, SILL]), axis=1)
+        self.fall = 1 / (1 + (d / 1.4) ** 2) * np.where(P[:, 2] <= 0, 1.9, 1.)     # the snow out front: the light's broad pool
+        tread = (P[:, 2] > .01) & (P[:, 0] > PL_X[1])
+        self.bounce = .75 * tread * np.exp(-np.maximum(P[:, 0] - PL_X[1], 0) / .70) * smooth_(PL_Y[0], WALL_Y - .1, P[:, 1]) ** .5
+
+    def __call__(self, th):
+        """(H, W) 0..1 for the door swung in by th"""
+        E = HINGE + DOOR_W * np.array([math.cos(th), math.sin(th), 0.])
+        w = 0.
+        for (R, wt, xh, cv) in self.rays:
+            xe = R[0] + (WALL_Y - R[1]) / (E[1] - R[1]) * (E[0] - R[0]) if E[1] < R[1] - 1e-3 else HINGE[0]
+            x0 = max(HINGE[0], min(xe, LATCH[0]))
+            w = w + wt * smooth_(x0 - .015, x0 + .03, xh) * smooth_(LATCH[0] + .015, LATCH[0] - .03, xh) * cv
+        w = w * self.fall
+        # what the lit plinth and sill throw back onto the treads beside them (soft, fading down the flight)
+        w = w + self.bounce * smooth_(.05, .5, th)
+        acc = np.zeros((H, W), f32)
+        np.add.at(acc, (self.yi, self.xi), w.astype(f32))
+        L = cv2.GaussianBlur(acc, (0, 0), 9) / np.maximum(self.cnt, 1e-4) * self.cover
+        return cv2.GaussianBlur(L, (0, 0), 5).astype(f32)
+
+
 class Shot(shore.ShoreShot):
     n = 144
     key = KEY
-    VER = 'v16'
+    VER = 'v25'
     SEED = 50
     EYE, FOCAL, CX, CY = EYE, FOCAL, CX, CY
     TOWER = TOWER
@@ -349,7 +481,7 @@ class Shot(shore.ShoreShot):
         r = np.random.default_rng(55)
         P = island.prism
         return [dict(P(cx, cy, rx, ry, -.03, z1, r, k=8, inset=.45, dome=.7), name='r')
-                for (cx, cy, rx, ry, z1) in ((2.4, 6.4, .5, .35, .45), (3.6, 8.8, .9, .5, .6), (1.7, 9.6, .4, .3, .25), (5.6, 7.6, .6, .4, .5))]
+                for (cx, cy, rx, ry, z1) in ((2.4, 6.4, .5, .35, .45), (3.6, 8.8, .9, .5, .6), (5.6, 7.6, .6, .4, .5))]   # none hidden behind the cottage (their snow banks would be painted over its wall)
 
     def after_rocks(self, cam, R):
         def mk():
@@ -363,11 +495,15 @@ class Shot(shore.ShoreShot):
 
     def bank_rock_a(self, R):
         # shore's banks pile against the far rocks only; the cottage gets its own drifts (after_bank)
-        return getattr(self, '_rocks_a', R[..., 3])
+        ra = getattr(self, '_rocks_a', R[..., 3])
+        return ra * (1 - getattr(self, '_cottage_a', 0.))
 
     def after_bank(self, cam, img):
         # the drifts run past the cottage onto the ground, so they are painted over the whole plate
         return paint_snow(cam, np.ascontiguousarray(img, f32), self._cottage_a)
+
+    def camera(self):
+        return _cam()
 
     def setup(self):
         super().setup()
@@ -379,6 +515,10 @@ class Shot(shore.ShoreShot):
         self.M = dict(self.M)
         self.M['between'] = self._gull
         self.theta = self._door_angles()
+        self.spill = DoorSpill(self.cam)
+        q = self.cam.project(np.array([(HINGE + LATCH) / 2 + (0, -.3, SILL + .5)]))[0][0]
+        yy, xx = np.mgrid[0:H, 0:W].astype(f32)
+        self.haze = np.exp(-(((xx - q[0]) / 380.) ** 2 + ((yy - q[1]) / 330.) ** 2)).astype(f32)
 
     def _gull(self, img, f):
         import gullact
@@ -403,7 +543,7 @@ class Shot(shore.ShoreShot):
         th12 = 0.
         for f in range(self.n):
             t = 0.
-            if f >= door_f - 6:
+            if f >= door_f:                      # shut until the door event, whatever the shoulder does
                 a = [q for q in otteract.actors(KEY, f, self.M) if q.get('name') == '水獭']
                 if a and 'shoulder' in a[0].get('points', {}):
                     sx = a[0]['points']['shoulder'][0]
@@ -433,23 +573,27 @@ class Shot(shore.ShoreShot):
         o = HINGE + up * (SILL + DOOR_H) + (-.05, .45, 0)
         room = cam.warp_plane(np.dstack([self.room, np.ones(self.room.shape[:2], f32)]), o, np.array([1., 0, 0]), -up, DOOR_W + .1, DOOR_H)
         img = img * (1 - dm[..., None]) + room[..., :3] * dm[..., None]
+        # the doorway's reveal on the hinge side (the wall's thickness), lit warm from the room
+        rv = HINGE + up * SILL
+        q, _ = cam.project(np.array([rv, rv + (0, .32, 0), rv + (0, .32, 0) + up * DOOR_H, rv + up * DOOR_H]))
+        rm = np.zeros((H, W), np.uint8)
+        cv2.fillPoly(rm, [np.round(q * 8).astype(np.int32)], 255, cv2.LINE_AA, 3)
+        rm = rm.astype(f32) / 255 * dm
+        img = img * (1 - rm[..., None]) + mix(rgb('#2c2648'), rgb('#7a4a3c'), .5 * self.open_amt(f))[None, None] * rm[..., None]
         # the door, swung in by th about its hinge
         e1 = np.array([math.cos(th), math.sin(th), 0.])
         o = HINGE + up * (SILL + DOOR_H) + (0, .03, 0)
         L = cam.warp_plane(self.door_tex, o, e1, -up, DOOR_W, DOOR_H)
         k = L[..., 3] * dm
         # the open door's face turns from the dusk toward the room's light
-        shade = 1 - .35 * min(1., th / .6)
+        shade = 1 - .35 * self.open_amt(f)
         img = img * (1 - k[..., None]) + (L[..., :3] * shade) * k[..., None]
         # the light pouring out of the gap over the plinth, the steps and the snow
         a = self.open_amt(f)
         if a > 0:
-            p = cam.project(LATCH + up * (SILL + .05) + (-.15, -.45, 0))[0]
-            yy, xx = np.mgrid[0:H, 0:W].astype(f32)
-            dx, dy = (xx - p[0]) / 520., (yy - p[1]) / 190.
-            fan = np.exp(-(dx ** 2 + dy ** 2) ** .8) * (yy > p[1] - 260)
-            Lm = (fan * a).astype(f32)
-            img = shore.lamp_on_background(img, Lm, amt=.75, air=.05)
+            img = shore.lamp_on_background(img, self.spill(th) * min(1., 3 * a), amt=1.0, air=.06, albedo=1.3)
+            # the warm air in and just before the doorway, where the falling snow catches the light
+            img = img + (self.haze * a * .10)[..., None] * (rgb('#ffcf7a') - img)
             # the gap itself glows
             img = img + (dm * (1 - k) * a * .15)[..., None] * (rgb('#ffcf7a') - img)
         # the window's warm glass breathes a little (the stove inside)
