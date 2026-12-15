@@ -794,20 +794,35 @@ def act_s12(f, M):
     env = env_for('s12', M, rim=1.1)
     yaw = PI - .45
     st = seg(d, 40, 56)
-    x = x0 - 50.0 * st
+    # 2.5 s: one small step toward the gull (left), then held there; it steps back as it draws the paw in
+    stp = seg(d, 58, 68) * (1 - seg(d, 90, 104))
+    x = x0 - 50.0 * st - .22 * H_otter(M) * stp
     walking = 40 <= d < 56
-    P = LK._walk(.5 * st, step=8.0, lift=3.0) if walking else O.pose()
+    stepping = 58 <= d < 68 or 90 <= d < 104
+    if walking:
+        P = LK._walk(.5 * st, step=8.0, lift=3.0)
+    elif stepping:
+        P = LK._walk(.5 * (seg(d, 58, 68) if d < 68 else seg(d, 90, 104)), step=9.0, lift=3.0)
+    else:
+        P = O.pose()
     P['pawL'] = (10.0, 40.0, -8.0); P['pawR'] = (10.0, 40.0, 8.0)
-    # the reach that does not happen: 2.5 s it leans in and puts out the right paw toward the gull, 3.0 s the paw
-    # stops short in the air (a hold, the fingers half open), then it draws the paw back to its chest, slowly
-    re_ = seg(d, 60, 72) * (1 - seg(d, 82, 100))
-    hold = seg(d, 72, 76) * (1 - seg(d, 82, 88))
-    P = lean(P, .30 * re_)
-    P = shift(P, df=4.0 * re_)
-    P['pawR'] = tuple(np.array([10.0, 40.0, 8.0]) * (1 - re_) + np.array([38.0, 58.0, 2.0]) * re_ - np.array([4.0, 1.5, 0.0]) * hold)
-    P['elbR'] = (.2, -.6, 1); P['gripR'] = .15 * re_ + .5 * hold
-    P['pawL'] = tuple(np.array([10.0, 40.0, -8.0]) * (1 - re_) + np.array([13.0, 43.0, -7.0]) * re_)
-    P['look'] = (.5 + .3 * re_, .1 + .3 * re_); P['hpitch'] = .05 + .1 * re_
+    # the reach that does not happen (review 2: big enough to read in the wide shot): 2.5 s it steps in, the body
+    # pitched well forward, and the right arm goes all the way out and up toward the gull; 3.0 s the paw stops
+    # short in the air (a hold, the fingers half open, a small tremble); then it draws the paw back to its chest
+    re_ = seg(d, 58, 70) * (1 - seg(d, 84, 100))
+    hold = seg(d, 70, 74) * (1 - seg(d, 82, 88))
+    P = lean(P, .62 * re_)
+    P = shift(P, df=7.0 * re_)
+    trem = .8 * math.sin(d * 1.9) * hold
+    # the near (left) arm reaches, so it shows in front of the body against the sea
+    P['armxL'] = 1.0 + .45 * re_                      # a stretched drawing: the reach reads in the wide shot
+    P['shrugL'] = 4.0 * re_
+    # straight out from the shoulder, under the chin (not up into the head), a little up toward the bird
+    reach_to = LK._shoulder(P, -1) + np.array([36.0, 7.0, -5.0])
+    P['pawL'] = tuple(np.array([10.0, 40.0, -8.0]) * (1 - re_) + reach_to * re_ - np.array([3.0, 2.0 - trem, 0.0]) * hold)
+    P['elbL'] = (.2, -.6, -1); P['gripL'] = .15 * re_ + .5 * hold
+    P['pawR'] = tuple(np.array([10.0, 40.0, 8.0]) * (1 - re_) + np.array([16.0, 44.0, 7.0]) * re_)
+    P['look'] = (.5 + .3 * re_, .1 + .5 * re_); P['hpitch'] = .05 + .25 * re_
     P['mouth'] = .25 * re_ * (1 - hold)
     P['ears'] = keys(d, [(0, .3), (56, .1), (88, .1), (100, .55), (gust, .55)])
     P['squint'] = keys(d, [(0, .1), (84, .1), (100, .3)])
@@ -816,16 +831,19 @@ def act_s12(f, M):
         P['squint'] = keys(d, [(gust, .3), (gust + 2, .9), (gust + 6, .7), (gust + 10, 0.0)])
         P['ears'] = keys(d, [(gust, .55), (gust + 2, 1.0), (gust + 12, .2), (gust + 18, -.1)])
         P['mouth'] = keys(d, [(gust + 8, 0.0), (gust + 14, .55)])
-        P = lean(P, -.10 * g_ * (1 - seg(d, gust + 6, gust + 12)) + .35 * seg(d, gust + 12, 167))
-        P = shift(P, du=-6.0 * seg(d, gust + 12, 167))
+        # the gust hits: the whole body flinches back and down, paws up before its face, then it throws itself
+        # forward to look where the gull went
+        fl = g_ * (1 - seg(d, gust + 8, gust + 14))
+        P = lean(P, -.38 * fl + .35 * seg(d, gust + 12, 167))
+        P = shift(P, df=-6.0 * fl, du=-5.0 * fl - 6.0 * seg(d, gust + 12, 167))
         out = seg(d, gust + 14, 167)
-        P['pawL'] = (10.0 + 10 * out, 42.0 + 6 * out, -8.0); P['pawR'] = (10.0 + 12 * out, 44.0 + 8 * out, 8.0)
+        P['pawL'] = (10.0 + 10 * out + 4 * fl, 42.0 + 6 * out + 16 * fl, -8.0 + 2 * fl); P['pawR'] = (10.0 + 12 * out + 5 * fl, 44.0 + 8 * out + 14 * fl, 8.0 - 2 * fl)
         P['look'] = (.8, -.2)
     P['blink'] = blink_at(d, [24, 80])
     P['whisk'] = 1.0; P['wph'] = .3 * (d // 6) + (2.0 * seg(d, gust, gust + 6) if d >= gust else 0)
     P['tail'] = tail_curve(ang=-.15, curl=.2, ln=40, side=-.3 * seg(d, gust, gust + 4) * (1 - seg(d, gust + 4, gust + 20)))
     P = finish(P, 's12', f)
-    return Perf(x, G, k, yaw, P, tilt=.08, points={}, facing='left' if walking else None, env=env)
+    return Perf(x, G, k, yaw, P, tilt=.08, points={}, facing='left' if (walking or 58 <= d < 68) else None, env=env)   # the step back is a shuffle, not a walk
 
 
 # ================================================================== s13: only the scarf
