@@ -62,7 +62,28 @@ class Shot(shore.ShoreShot):
         img = img * (1 - k) + cv2.GaussianBlur(img, (0, 0), 9) * k
         return img + (k * .35) * (rgb('#55588e') - img)
 
+    def setup(self):
+        super().setup()
+        # what stands in front of the gull: the two jaws of rock and the snow banked at their feet (not the gap's
+        # back wall).  gullact reads it as M['gull_clip'] and covers the bird with it, so the gull sits in the gap
+        F = shore.cached(f'rs_s3_front_{self.VER}.npy', lambda: self._front()[..., None])[..., 0]
+        def clip(ox, oy, w, h):
+            ox, oy, w, h = int(ox), int(oy), int(w), int(h)
+            out = np.ones((h, w), np.float32)
+            x0, y0, x1, y1 = max(ox, 0), max(oy, 0), min(ox + w, W), min(oy + h, H)
+            if x1 > x0 and y1 > y0:
+                out[y0 - oy:y1 - oy, x0 - ox:x1 - ox] = 1 - F[y0:y1, x0:x1]
+            return out
+        self.M = dict(self.M, gull_clip=clip)
+
+    def _front(self):
+        _, A = self._crevice(want_front=True)
+        return A
+
     def after_rocks(self, cam, R):
+        return self._crevice(R=R)
+
+    def _crevice(self, R=None, want_front=False):
         """close round the gull the crevice itself, painted for this close shot: the dark back of the gap, two jaws of
         rock leaning in over it from both sides (the gap narrows above its head), snow banked at their feet"""
         cr = lambda poly, sd, **k: shore.crag(H, W, poly, sd, **k)
@@ -70,10 +91,13 @@ class Shot(shore.ShoreShot):
         jl = cr([(-90, 885), (-90, -90), (880, -90), (858, 110), (812, 330), (768, 520), (726, 700), (700, 868), (660, 885)], 302, tone=1.6, cells=26)
         jr = cr([(990, -90), (1640, -90), (1760, 160), (1900, 330), (W + 90, 420), (W + 90, 880), (1180, 875), (1140, 760),
                  (1118, 560), (1076, 330), (1030, 120)], 303, tone=1.4, cells=24)
+        if want_front:
+            front = 1 - (1 - jl[..., 3]) * (1 - jr[..., 3])
         L = back
         for X in (jl, jr):
             L = X + L * (1 - X[..., 3:4])
-        L = L + R * (1 - L[..., 3:4])
+        if R is not None:
+            L = L + R * (1 - L[..., 3:4])
         # nothing of the rock shows below the jaws' feet: there the floor's snow lies
         y = np.arange(H, dtype=np.float32)[:, None, None]
         xg = np.arange(W, dtype=np.float32)[None, :, None]
@@ -100,6 +124,9 @@ class Shot(shore.ShoreShot):
             sub = A[:, xs]; A[:, xs] = np.maximum(sub, a); C[:, xs] = np.where((a > sub)[..., None], col, C[:, xs])
         C = repaint(C, (12, 6, 3), seed=305, angle=np.full((H, W), 0.0, np.float32), mask=A, thr=(0, .006, .01), aspect=3.5, jit=(.004, .012, .015), op=.8, dry=.3, curve=.5)
         B = np.dstack([C * A[..., None], A])
+        if want_front:
+            cutA = np.clip((cut - y) / 14, 0, 1)[..., 0]
+            return None, (1 - (1 - front * cutA) * (1 - A)).astype(np.float32)
         return B + L * (1 - B[..., 3:4])
 
     def lantern(self, f, acts):
