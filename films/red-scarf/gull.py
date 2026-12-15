@@ -139,7 +139,13 @@ def mat_head(adult):
         if adult: return {}
         # the dark smudge behind the eye, and faint streaks on the crown
         sm = 1.0 - np.sqrt(((f + 2.5) / 5.0) ** 2 + ((u - 1.0) / 3.4) ** 2) - .5 * (np.abs(r) < 8)
-        return dict(smudge=sm * 3)
+        # the first-winter head is streaked grey-brown on the crown, the nape and the ear coverts, the face and
+        # throat paler: so in a warm close light (s5-s7) it stays the brown juvenile and never goes to a white mask
+        # streaks run back over the crown and down the nape (fine stripes across the head's length), over a wash
+        # that leaves only the face round the bill base and the throat pale
+        wash = (u + 2.0) * .25 + (-f + 6.0) * .30
+        st = wash + 1.1 * np.sin(u * 1.15 + .35 * np.sin(f * .6) + .2 * r) - .4
+        return dict(smudge=sm * 3, body=st * 2.0)
     return m
 
 
@@ -645,7 +651,9 @@ def scarf_wrap_layers(P, V, geo, env, w_wrap=1.0, t=0.0, wind=None, Hs=None, see
     breath = 1 + .018 * math.sin(2 * math.pi * t / 1.7 + .6)
     s = np.linspace(0, 1, 48)
     ext = -.35 + .78 * e                         # how far each half reaches past the front (crossed when > 0)
-    y1 = 12.0 - 4.0 * s - 13.0 * s ** 3         # snug: over the shoulders, round the flanks, steeply down across the breast
+    # snug (round 2): high round the base of the neck at the back, forward over the shoulders, then down to cross on
+    # the upper breast -- a shawl round the neck and shoulders, not a belt round the middle
+    y1 = 19.0 - 3.0 * s - 11.0 * s ** 4
     y0 = 6.0 - 6.0 * s - 12.0 * s * s - 4.0 * np.sin(np.pi * s)   # loose: the hand-over's loop sagging low in front
     yy = y0 * (1 - e) + y1 * e
     grow = (1 + .38 * (1 - e)) * breath
@@ -657,7 +665,8 @@ def scarf_wrap_layers(P, V, geo, env, w_wrap=1.0, t=0.0, wind=None, Hs=None, see
     halves = []
     for h in (-near, near):                      # the far half first, the near one crosses over it
         ph = np.pi - h * (np.pi + ext) * s
-        loc = np.stack([1.5 + ax * np.cos(ph), yy, az * np.sin(ph)], 1)
+        cx = 1.5 + 7.0 * np.clip(yy / 19.0, 0, 1) * e          # the neck rises forward of the body's centre
+        loc = np.stack([cx + ax * np.cos(ph), yy, az * np.sin(ph)], 1)
         nl = np.stack([np.cos(ph) / ax, np.zeros_like(ph), np.sin(ph) / az], 1)
         p3 = bc[None] + loc @ Rb.T
         nrm = nl @ Rb.T

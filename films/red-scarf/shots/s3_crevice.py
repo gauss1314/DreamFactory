@@ -36,7 +36,7 @@ def _marks():
 class Shot(shore.ShoreShot):
     n = 144
     key = KEY
-    VER = 'v13'
+    VER = 'v16'
     SEED = 30
     EYE, FOCAL, CX, CY = EYE, FOCAL, CX, CY
     CAST = ('gull',)
@@ -83,6 +83,13 @@ class Shot(shore.ShoreShot):
     def after_rocks(self, cam, R):
         return self._crevice(R=R)
 
+    def after_bank(self, cam, img):
+        # the shore's snow banks are heaped against the far 3-D rocks behind this painted crevice; drawn after the
+        # rocks they came through it as square slabs (flat tops, cut sides) in the gap's mouth.  The crevice is the
+        # nearest thing here, so it goes back over them; only the open floor in front keeps its banks
+        X = self._crevice()
+        return img * (1 - X[..., 3:4]) + X[..., :3]
+
     def _crevice(self, R=None, want_front=False):
         """close round the gull the crevice itself, painted for this close shot: the dark back of the gap, two jaws of
         rock leaning in over it from both sides (the gap narrows above its head), snow banked at their feet"""
@@ -101,14 +108,16 @@ class Shot(shore.ShoreShot):
         # nothing of the rock shows below the jaws' feet: there the floor's snow lies
         y = np.arange(H, dtype=np.float32)[:, None, None]
         xg = np.arange(W, dtype=np.float32)[None, :, None]
-        cut = 905 - 52 * np.clip(np.minimum(xg - 680, 1160 - xg) / 40, 0, 1)        # in the gap's mouth the floor comes up to its feet
+        # in the gap's mouth the floor comes up to its feet: a soft U with a lumpy edge, not a step with square sides
+        u_ = np.clip(np.minimum(xg - 640, 1200 - xg) / 130, 0, 1)
+        cut = 905 - 52 * u_ * u_ * (3 - 2 * u_) + 5 * np.sin(xg * .031) + 3 * np.sin(xg * .083 + 1.3)
         L = L * np.clip((cut - y) / 14, 0, 1)
         # snow banked at the jaws' feet: a soft cushion with a lumpy top, lit on top, its foot melting into the floor
         r = np.random.default_rng(304)
         pal = [rgb(c) for c in snow.PAL]
         A = np.zeros((H, W), np.float32); C = np.zeros((H, W, 3), np.float32)
         yy = np.arange(H, dtype=np.float32)[:, None]
-        for (xa, xb, ya, yb, hmax) in ((-60, 712, 905, 882, 60), (1135, W + 60, 878, 900, 70)):
+        for (xa, xb, ya, yb, hmax) in ((-60, 790, 905, 872, 60), (1070, W + 60, 868, 900, 70)):
             xs = np.arange(max(0, xa), min(W, xb))
             base = np.interp(xs, [xa, xb], [ya, yb])
             hump = np.zeros(xs.size)
@@ -116,10 +125,10 @@ class Shot(shore.ShoreShot):
                 c, wd = r.uniform(xa, xb), r.uniform(60, 220)
                 hump += r.uniform(.3, 1.0) * np.exp(-((xs - c) / wd) ** 2)
             hump = hmax * (.25 + hump / max(hump.max(), 1e-6) * .75)
-            ends = np.clip(np.minimum(xs - xa, xb - xs) / 60, 0, 1)
+            ends = np.clip(np.minimum(xs - xa, xb - xs) / 150, 0, 1) ** .7    # the cushions taper into the mouth
             top = base - hump * ends
             t = (yy - top[None]) / np.maximum(base + 30 - top, 1)[None]           # 0 at the top, 1 at the foot
-            a = np.clip((yy - top[None]) * 1.5, 0, 1) * np.clip((base[None] + 30 - yy) / 26, 0, 1)
+            a = np.clip((yy - top[None]) * 1.5, 0, 1) * np.clip((base[None] + 30 - yy) / 26, 0, 1) * np.clip(ends * 1.6, 0, 1)[None]
             col = (pal[3][None, None] * np.clip(1 - t * 2.5, 0, 1)[..., None] + pal[2][None, None] * np.clip(t * 2.5, 0, 1)[..., None])   # in the gap's shade
             sub = A[:, xs]; A[:, xs] = np.maximum(sub, a); C[:, xs] = np.where((a > sub)[..., None], col, C[:, xs])
         C = repaint(C, (12, 6, 3), seed=305, angle=np.full((H, W), 0.0, np.float32), mask=A, thr=(0, .006, .01), aspect=3.5, jit=(.004, .012, .015), op=.8, dry=.3, curve=.5)

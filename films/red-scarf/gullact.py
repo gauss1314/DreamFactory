@@ -145,6 +145,12 @@ AMB = dict(s3='#55588e', s4='#55588e', s5='#55588e', s6='#5a4658', s7='#2c2a48',
 RIM2 = dict(s3='#8a8cc8', s4='#8a8cc8', s5='#8a8cc8', s6='#8a6a8a', s7='#6070b0', s9='#9a8ab0', s16='#f2c890', s17='#e8a87a')
 
 
+# s5-s7: the key (lantern, stove, lamp) comes from the side, not from the lens: lit frontally the pale head went flat
+# cream and read as a white mask; with the light grazing it, its far side turns into the cool half-tone, the same
+# shaded grey-brown head as in s3/s4/s9/s10 (the palette is untouched; only the light's angle changes)
+SIDE_LIT = dict(s5=dict(front=.05), s6=dict(front=.05), s7=dict(front=.05))
+
+
 def env_for(key, M, **kw):
     L = dict(M.get('light') or dict(dir=(.6, -.8), color='#ffc46b', amt=.8))
     a = dict(amb=AMB.get(key, '#6a6a90'), rim2col=RIM2.get(key, '#8ea6d6'))
@@ -167,7 +173,9 @@ def juvenile_backlit(key, M):
 
 
 # ================================================================== s3: in the crevice
-HURT = dict(wL_droop=1.0, wL_spread=.14, wL_mess=1.0)
+# the hurt left wing (s3-s7): half out from the body and hanging, the hand trailing so the primaries lie on the
+# ground beside it, feathers out of place; it reads at a glance as the wing that won't fold
+HURT = dict(wL_droop=1.0, wL_spread=.32, wL_roll=-.12, wL_sweep=-.6, wL_bend=.25, wL_mess=1.0)
 
 
 def act_s3(f, M):
@@ -184,9 +192,11 @@ def act_s3(f, M):
     # end, and half opens the good wing out to the side (low, not raised), the bad one sagging open
     # the good (far) wing comes up half open over the back: the arm raised, the wrist bent forward, the hand swept
     # back with the primaries fanned apart, its upper surface turned to us; the head turns three-quarters to the light
-    threat = G.pose(cower, body=(0.0, 18.0, 0.0), head=(25.0, 45.0, 0.0), pitch=.14, hyaw=1.2, hpitch=.12, gape=1.0,
+    # (round 2: the neck pulled in, not thrust out, the beak gaping up at the light; only the good right wing
+    # comes up, the hurt left one stays hanging on the ground)
+    threat = G.pose(cower, body=(0.0, 17.0, 0.0), head=(15.0, 41.0, 0.0), pitch=.08, hyaw=1.1, hpitch=.32, gape=1.0,
                     squint=0.0, blink=0.0, puff=1.5, wR_spread=.66, wR_roll=.9, wR_sweep=.6, wR_bend=.35, wR_twist=.3,
-                    wR_crook=.7, wR_fan=1.6, wL_spread=.26, wL_roll=-.1, tail=.08, tailfan=.7)
+                    wR_crook=.7, wR_fan=1.6, tail=.08, tailfan=.7)
     wary = G.pose(cower, head=(13.0, 38.5, 0.0), hyaw=.8, hpitch=-.06, squint=.2, blink=0.0, puff=1.15)
     P = keys(t, [(0.0, cower), (1.3, cower), (1.75, back), (1.92, back), (2.0, threat), (2.55, threat), (3.2, wary), (6.0, wary)])
     if 2.0 <= t < 2.6:
@@ -240,9 +250,12 @@ def act_s4(f, M):
     yaw = .85
     # it starts as s3 left it, sunk into a ball on folded legs; as the otter crouches and reaches it gets up on
     # its feet to face the paw
-    sit = G.pose(**HURT, puff=1.1, body=(0.0, 17.0, 0.0), head=(12.0, 38.5, 0.0), pitch=.06, hyaw=.1, hpitch=-.06,
+    # facing right, the hurt left wing is on the far side: swept further back so its hand trails out behind the tail
+    # on the snow (hanging straight down it read as a third leg)
+    hurt = dict(HURT, wL_spread=.42, wL_roll=-.02, wL_sweep=-1.05)
+    sit = G.pose(**hurt, puff=1.1, body=(0.0, 17.0, 0.0), head=(12.0, 38.5, 0.0), pitch=.06, hyaw=.1, hpitch=-.06,
                  squint=.25, snow=1.0, tail=-.12, tuck=1.0)
-    base = G.pose(**HURT, puff=.7, head=(13.0, 55.0, 0.0), pitch=.12, hyaw=.1, hpitch=-.05, squint=.3, snow=1.0, tail=-.1)
+    base = G.pose(**hurt, puff=.7, head=(13.0, 55.0, 0.0), pitch=.12, hyaw=.1, hpitch=-.05, squint=.3, snow=1.0, tail=-.1)
     wary = G.pose(base, head=(6.0, 53.0, 0.0), pitch=.02, hyaw=.0, hpitch=.10, squint=0.0, puff=.95, wR_spread=.2, wR_roll=.2)
     cock = G.pose(wary, head=(2.0, 54.0, 0.0), pitch=-.05, hpitch=.2, gape=.25)
     strike = G.pose(wary, head=(26.0, 54.0, 0.0), pitch=.22, hpitch=-.18, gape=0.0, squint=.2, tail=.2)
@@ -290,7 +303,7 @@ def act_s5(f, M):
     else:
         ax, ay = 1200.0 - 90 * t, M.get('ground', 980) - .5 * M.get('scale', 260)
     yaw = math.pi - .55
-    P = G.pose(wL_droop=.6, wL_spread=0.0, puff=.3, head=(15.0, 61.0, 0.0), hyaw=-.1, hpitch=.06, snow=.5, pitch=.25,
+    P = G.pose(**HURT, puff=.3, head=(15.0, 61.0, 0.0), hyaw=-.1, hpitch=.06, snow=.5, pitch=.25,
                footL=(-4.0, 10.0, -5.0), footR=(-4.0, 10.0, 5.0))
     look = keys(t, [(0, 0.0), (1.4, 0.0), (1.9, -.55), (2.8, -.55), (3.3, .1), (4.3, .1), (4.6, .35), (6.0, .35)])
     P['hyaw'] = look
@@ -308,7 +321,7 @@ def act_s6(f, M):
     bed = M.get('basket_bed', M.get('basket', (760, 830)))
     k = k_of(M)
     yaw = .7
-    sit = G.pose(wL_droop=.4, puff=.35, body=(0.0, 21.0, 0.0), pitch=.15, tuck=1.0,                     # sitting in the blanket: the feet are under it
+    sit = G.pose(**HURT, puff=.35, body=(0.0, 21.0, 0.0), pitch=.15, tuck=1.0,                     # sitting in the blanket: the feet are under it
                  head=(16.0, 53.0, 0.0), hpitch=.05)
     away = G.pose(sit, hyaw=-1.05, hpitch=.22, squint=.45, head=(13.0, 54.0, 0.0))            # nose up, turned away
     peek = G.pose(away, hyaw=-.55, squint=.1)
@@ -365,7 +378,7 @@ def act_s7(f, M):
     tx, ty = M.get('drum_top', (1500, 640))
     k = k_of(M)
     yaw = math.pi - .5
-    perch = G.pose(wL_droop=.4, puff=.45, body=(0.0, 27.0, 0.0), head=(15.0, 59.0, 0.0), hpitch=.12, hyaw=-.15)
+    perch = G.pose(**HURT, puff=.45, body=(0.0, 27.0, 0.0), head=(15.0, 59.0, 0.0), hpitch=.12, hyaw=-.15)
     duck = G.pose(perch, head=(10.0, 45.0, 0.0), hpitch=-.15, puff=.9, squint=.9, blink=.6, pitch=.05)
     P = perch
     for dt in ducks:
@@ -753,7 +766,7 @@ def draw(img, key, f, M):
     if p.sil is not None:
         G.silhouette(img, p.V, p.P, p.sil, adult=False, seed=sd, rim=getattr(p, 'rim', None))
         return img
-    env = p.env or env_for(key, M)
+    env = p.env or env_for(key, M, **SIDE_LIT.get(key, {}))
     post = getattr(p, 'post', None)
     if post is None:
         G.draw(img, p.V, p.P, env, seed=sd, scarf=p.scarf, extra=p.extra, clip=p.clip, lw=p.lw)
@@ -783,6 +796,13 @@ def actors(key, f, M):
     pts['seat'] = V.p(G.seat_body(P))[:2]
     pts['crown'] = V.p(G.crown_body(P))[:2]
     pts.update(p.points)
+    if p.scarf is not None and p.scarf[0] == 'wrap' and key == 's4':
+        # the roots of the two hanging ends of the wrapped scarf (where the otter's paws would let go of it)
+        _, geo = G.build(P, V)
+        sc = p.scarf
+        _, anc = G.scarf_wrap_layers(P, V, geo, env_for(key, M), sc[1], sc[2] if len(sc) > 2 else 0.0,
+                                     sc[3] if len(sc) > 3 else None, sc[4] if len(sc) > 4 else None)
+        pts['scarfA'], pts['scarfB'] = anc[0], anc[1]
     a = dict(name='海鸥', x=float(p.gx if p.gx is not None else pts['feet'][0]), y=float(p.gy if p.gy is not None else pts['feet'][1]),
              s=float(V.k * G.STAND_U / 230.0), points={k_: [float(v[0]), float(v[1])] for k_, v in pts.items()})
     if p.air is not None and p.air > .5: a['air'] = float(p.air)
