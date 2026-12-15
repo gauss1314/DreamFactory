@@ -25,14 +25,16 @@ def _px(p):
     return (round(float(q[0]), 1), round(float(q[1]), 1))
 
 
-def flicker(f, amt=.045):
-    """the fire breathes: slow noise changed on threes, eased between (never a pop)"""
+def flicker(f, amt=.07):
+    """the fire breathes: slow noise changed on threes, eased between (never a pop), and a small lick on twos
+    that moves with the flames (they are drawn on twos), so the light in the room jumps with them"""
     d = f / 3.0
     k = int(d); t = d - k
     t = t * t * (3 - 2 * t)
     a = np.random.default_rng(610 + k).normal(0, 1); b = np.random.default_rng(611 + k).normal(0, 1)
     slow = math.sin(f * .11) * .4 + math.sin(f * .037 + 1.3) * .6
-    return 1 + amt * (.65 * (a * (1 - t) + b * t) + .45 * slow)
+    lick = float(np.clip(np.random.default_rng(612 + f // 2).normal(0, 1), -2, 2))
+    return 1 + amt * (.6 * (a * (1 - t) + b * t) + .4 * slow + .4 * lick)
 
 
 _bx, _by, _br = CT.BASKET[:3]
@@ -250,7 +252,7 @@ class Shot:
         for j in range(n_t):
             fx = x0 + w * (.14 + .72 * j / (n_t - 1)) + r.normal(0, w * .025)
             mid = 1 - abs(j - (n_t - 1) / 2) / ((n_t - 1) / 2) * .45
-            fh = h * mid * (.50 + .16 * math.sin(d * .9 + j * 1.7) + r.normal(0, .05)) * k
+            fh = h * mid * (.50 + .16 * math.sin(d * .9 + j * 1.7) + r.normal(0, .10)) * (1 + 3.0 * (k - 1))
             fw = w * (.11 + .02 * r.normal())
             ph = d * .8 + j * 2.1
             T = tongue(fx, fh, fw, ph, j)
@@ -290,8 +292,9 @@ class Shot:
 
     def air(self, img, k):
         cx, cy = self.M['stove']
-        img = comp.glow(img, cx + 60, cy, 520, '#ff8a40', .10 * k, 2.2)
-        img = comp.glow(img, cx + 10, cy, 220, '#ffb860', .12 * k, 1.6)
+        kf = 1 + 2.0 * (k - 1)                  # the air by the door breathes harder than the room's light
+        img = comp.glow(img, cx + 60, cy, 520, '#ff8a40', .10 * kf, 2.2)
+        img = comp.glow(img, cx + 10, cy, 220, '#ffb860', .12 * kf, 1.6)
         return img
 
     def actors(self, f):
