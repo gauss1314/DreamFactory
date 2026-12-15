@@ -85,7 +85,8 @@ def paw_tip(V, P, key, out=2.6):
     """screen point at the toe tips of a paw (where it touches things)"""
     side = -1 if key == 'L' else 1
     sh = LK._shoulder(P, side)
-    el, pw = O.ik2(sh, np.asarray(P['paw' + key], float), O.ARM1, O.ARM2, P['elb' + key])
+    ax = P.get('armx' + key, 1.0)                     # a stretched arm reaches further (as otter.draw builds it)
+    el, pw = O.ik2(sh, np.asarray(P['paw' + key], float), O.ARM1 * ax, O.ARM2 * ax, P['elb' + key])
     fa = O.unit(pw - el)
     return V.p(pw + fa * out)[:2]
 
@@ -1148,8 +1149,9 @@ def act_s18(f, M):
     P = lean(P, -.12 * up)                             # leans back a little to get the paw up high
     P['footL'] = (2.5, 3.0 + 1.5 * up, -8.5); P['footR'] = (2.5, 3.0 + 1.5 * up, 8.5); P['fpL'] = P['fpR'] = .5 * up   # up on its toes
     sh = LK._shoulder(P, -1)
-    P['armxL'] = 1.0 + .40 * up                         # the arm stretches up (a stretched drawing of a happy reach)
-    top = sh + np.array([1.0 + 5.0 * sw, 31.0, -7.0 - 8.0 * sw])
+    P['armxL'] = 1.0 + .58 * up                         # the arm stretches up (a stretched drawing of a happy reach)
+    # the fist well up above and out beside the head, clear of it against the sky, so the scarf leaves the fist (review 2)
+    top = sh + np.array([3.0 + 5.0 * sw, 44.0, -13.0 - 8.0 * sw])
     P['shrugL'] = 6.0 * up
     P['pawL'] = tuple(np.array([12.0, 44.0, -7.0]) * (1 - up) + np.asarray(top) * up + np.array([0, -3.0 * ant, 0]))
     P['elbL'] = (.2, .3, -1); P['gripL'] = 1.0
@@ -1183,7 +1185,7 @@ def act_s18(f, M):
     V = O.View(x, G, k, yaw=yaw, tilt=.06)
     pts, extra, others = {}, [], []
     tip = paw_tip(V, P, 'R', .5)
-    tipL = paw_tip(V, P, 'L', .5)
+    tipL = paw_tip(V, P, 'L', -.6)                    # inside the closed fist: the fingers wrap the scarf's end
     pts['paw'] = tipL if d < tie else tip
     if world.scarf_holder('s18', f) == 'otter_paw':
         if d < tie:
@@ -1215,7 +1217,10 @@ def act_s18(f, M):
                 e_ = bl * bl * (3 - 2 * bl)
                 path = A[::-1] * (1 - e_) + B * e_ if np.hypot(*(A[-1] - B[0])) < np.hypot(*(A[0] - B[0])) else A * (1 - e_) + B * e_
             fn = SC.band_fn(path, SC.WIDTH_REL * Hs, env, seed=181 + d // 2, fringe=(True, True))
-        if d < tie + 8:
+        if d < tie:
+            # behind the whole otter: the fist closes over its end and it flies away from the head
+            extra.append((-1e9, fn))
+        elif d < tie + 8:
             # just behind the head (the far paw holds it up behind the head), in front of the far arm
             zs = V.p(np.asarray(P['head'], float))[2] + 2.0 * k
             extra.append((zs, fn))
