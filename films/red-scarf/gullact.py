@@ -585,19 +585,21 @@ def act_s13(f, M):
         slip = seg(t_, .7, grab - .04)
         end = bar * (1 - slip) + paw * slip
         # hangs below and a little downwind (left) of the caught end, swinging; slides lower as the loops give
-        hang = 150 + 40 * seg(t_, 0.0, grab)
+        # (it hangs downwind of the caught end, so the otter's lunge toward the end doesn't cover it)
+        hang = 130 + 35 * seg(t_, 0.0, grab)
         swing = math.sin(t_ * 3.4 + .6) * (1 - .4 * seg(t_, 0, grab))
-        nk = end + np.array([-48 - 16 * swing, hang]) + np.array([3 * math.sin(f * 1.1), 2 * math.cos(f * 1.7)])
+        nk = end + np.array([-70 - 60 * slip - 14 * swing, hang]) + np.array([3 * math.sin(f * 1.1), 2 * math.cos(f * 1.7)])
         rl = .18 * swing - .1
         reach = (end[0], end[1], 1.0)
     else:
         tf = t_ - grab
         # the jerk: caught short for a beat (bounced up toward the paw), then out of the loops and down
         end = paw
-        hang = 150 + 40
+        hang = 130 + 35
         jerk = -30 * math.sin(min(tf / .25, 1) * math.pi) * (tf < .25)
         drop = max(tf - .25, 0)
-        nk = paw + np.array([-48 - 25 * tf, hang + jerk + 160 * drop + 900 * drop * drop])
+        nk = paw + np.array([-130 - 14 * math.sin(grab * 3.4 + .6) * .6 + 40 * min(tf / .25, 1) - 25 * tf,
+                             hang + jerk + 160 * drop + 900 * drop * drop])
         rl = -.1 + 2.6 * drop
         reach = None
     yaw = math.pi - .6
