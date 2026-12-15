@@ -158,7 +158,7 @@ def env_for(key, M, **kw):
         # against the low sun: the body goes into a soft violet half-tone, the outline burns gold
         a.update(dark=.32, front=-.25, rim=1.5)
     a.update(kw)
-    return G.GEnv(L, **a)
+    return world.expose(G.GEnv(L, **a), key)
 
 
 def k_of(M, mul=1.0):
@@ -668,8 +668,12 @@ def act_s16(f, M):
     w, lift = flap_at(f, 3.0 + .6 * climb, power=1.0 + .25 * climb)
     wg = dict(spread=1.0, roll=.15, bend=.18, sweep=.05)
     ww = {k_: w[k_] * (1 - glide) + wg.get(k_, 0.0) * glide for k_ in wg}
-    P = G.pose(body=(0.0, 30.0, 0.0), pitch=.35 + .12 * climb - .15 * glide, tuck=1.0, head=(18.0, 62.0, 0.0), hpitch=.15, tailfan=.5)
+    P = G.pose(body=(0.0, 30.0, 0.0), pitch=.35 + .12 * climb - .15 * glide, tuck=1.0, head=(18.0, 62.0, 0.0), hpitch=.15,
+               tailfan=.08, slim=1.0)
     P = with_wings(P, ww)
+    # a gull's wing, not a hawk's: long and narrow, the wrist bent forward and the hand swept back to a pointed tip,
+    # the primaries closed together (a raptor's spread "fingers" and fanned tail were what made it read as a hawk)
+    P = with_wings(P, dict(fan=.45, crook=.55, chord=.82))
     # the far wing is seen from below and behind, never edge-on: a touch more twist shows its whole underside
     P['wL_twist'] = P.get('wL_twist', 0.0) + .35
     if cry <= t_ < cry + 1.2:
@@ -687,8 +691,10 @@ def juvenile_against_sun(key, M):
     """s16: the low sun behind it, but still our grey-brown juvenile, not a black cut-out: a warm brown half-tone that
     keeps the pale belly and head lighter than the mottled back, the sun showing warm through the spread flight
     feathers (the underwing goes amber), and a gold edge.  The shot darkens the bird further after drawing it."""
-    env = env_for(key, M, dark=.30, front=-.12, rim=1.7, amb='#9a7058')
-    env.pal.update(under='#e8b47c', under_sh='#b47c54', pale='#dcc8b0', pale_sh='#a88c78', edge='#e8d0b0', edge_sh='#b89878')
+    # round 3: the sky fill is the pale rose of the sunset sky, not a brown, so the bird keeps the grey-and-cream
+    # juvenile it is in s10-s12 (pale head and belly, grey-brown back, dark wing tips), warmed by the sun
+    env = env_for(key, M, dark=.16, front=-.05, rim=1.7, amb='#c8a0a0')
+    env.pal.update(under='#f0d0b0', under_sh='#c0987c', pale='#ece0d0', pale_sh='#b8a090', edge='#f0e0c8', edge_sh='#c0a488')
     return env
 
 

@@ -55,7 +55,7 @@ def env_for(key, M, **kw):
     L = M.get('light', dict(dir=(1, -.4), color='#ffb458', amt=.8))
     kw.setdefault('amb', AMB.get(key, '#2c2a48'))
     kw.setdefault('rim2col', RIM2.get(key, '#8ea6d6'))
-    return O.Env(L, **kw)
+    return world.expose(O.Env(L, **kw), key)
 
 
 def scale_k(M):
@@ -1261,16 +1261,29 @@ def act_s18(f, M):
             path = np.array([tip + [0, 30 * sag], tip, back + [0, -6], a_, a_ + [0, 40 * sag + 6]])
             path = spl(path, n=6)
             bl = seg(d, tie, tie + 16)
+            # round 3: the scarf keeps its length while it comes down; what the loop round the neck does not use yet
+            # hangs from the right paw's end and is taken up as the paw winds it round (it used to shrink to the
+            # short loop in a few drawings, a jump at 124-128)
+            take = seg(d, tie, on_neck + 6)
+            fly = None
+            if take < 1:
+                _, fly = scarf_held_fn(tipL, (-.6, -.8), 's18', f, M, env, seed=18, droop=1.0 - .85 * up, flutter=1.0 + .8 * up, length=1.0, lift=.55 * up)
+                Lf = float(np.hypot(*np.diff(fly, axis=0).T).sum()); Lb = float(np.hypot(*np.diff(path, axis=0).T).sum())
+                E = .7 * max(0.0, Lf - Lb) * (1 - take)
+                if E > 2.0:
+                    s0 = path[0]; dn = np.array([-.8, .6])             # streaming downwind, not down to the floor
+                    sway = np.array([1.0, .42]) * 10.0 * math.sin(d / 5.0)
+                    ext = np.array([s0 + dn * E * u + sway * u * u for u in (1.0, .75, .5, .25)])
+                    path = np.vstack([ext, path])
             if bl < 1:
                 # coming down out of the wind: the flying shape eases into the loop round the neck
-                _, fly = scarf_held_fn(tipL, (-.6, -.8), 's18', f, M, env, seed=18, droop=1.0 - .85 * up, flutter=1.0 + .8 * up, length=1.0, lift=.55 * up)
                 A = resample(fly, max(2.0, Hs * .01)); B = resample(path, max(2.0, Hs * .01))
                 m_ = 40
                 ia = np.linspace(0, len(A) - 1, m_); ib = np.linspace(0, len(B) - 1, m_)
                 A = np.c_[np.interp(ia, np.arange(len(A)), A[:, 0]), np.interp(ia, np.arange(len(A)), A[:, 1])]
                 B = np.c_[np.interp(ib, np.arange(len(B)), B[:, 0]), np.interp(ib, np.arange(len(B)), B[:, 1])]
                 e_ = bl * bl * (3 - 2 * bl)
-                path = A[::-1] * (1 - e_) + B * e_ if np.hypot(*(A[-1] - B[0])) < np.hypot(*(A[0] - B[0])) else A * (1 - e_) + B * e_
+                path = A[::-1] * (1 - e_) + B * e_     # the fringe end of the flying scarf becomes the hanging end
             fn = SC.band_fn(path, SC.WIDTH_REL * Hs, env, seed=181 + d // 2, fringe=(True, True))
         if d < tie:
             # behind the whole otter: the fist closes over its end and it flies away from the head

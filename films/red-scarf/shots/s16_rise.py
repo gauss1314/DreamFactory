@@ -80,7 +80,7 @@ class Shot(G.GalleryShot):
         inner = cv2.GaussianBlur(cv2.erode(mm, cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (int(2 * r) | 1,) * 2)), (0, 0), r * .7)
         sub = img[y0:y1, x0:x1]
         dark = np.float32([.50, .40, .40])                     # multiply toward a deep warm brown-violet
-        k = (inner * .70)[..., None]
+        k = (inner * .22)[..., None]                          # round 3: only a touch; at .70 it read as a hawk
         sub = sub * (1 - k) + sub * dark * k
         # the edge facing the sun catches it: the band (mask minus core), weighted to the sun's side
         band = np.clip(mm - inner, 0, 1)

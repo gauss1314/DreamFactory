@@ -153,3 +153,21 @@ def left_wing_hurt(key):
 
 
 SNOW_ON_OTTER = ('s2', 's3', 's4', 's5')       # flakes caught on its back and head
+
+
+# ------------------------------------------------------------------ characters' exposure (round 3)
+# In the night shots the cels came out 20-28 % brighter than the painted set around them (measured: mean luminance of
+# the characters' pixels against a ring of set around them), so they read as pasted on.  Both character lanes take
+# their colours through env.colors(); scaling them here puts the otter and the gull in the same light as the set.
+EXPO = dict(s3=.82, s4=.80, s6=.90, s19=.84)
+
+
+def expose(env, key):
+    """scale every colour env.colors() returns by EXPO[key] (the env is returned, changed in place)"""
+    x = EXPO.get(key)
+    if not x:
+        return env
+    import numpy as np
+    c0 = env.colors
+    env.colors = lambda name, c0=c0, x=x: tuple((np.asarray(v) * x).astype(np.float32) for v in c0(name))
+    return env
